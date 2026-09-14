@@ -1,6 +1,31 @@
 import { CONFIG } from './config.js';
 import { state, dirtRocks } from './state.js';
 import { lerp, clamp } from './utils.js';
+import { getUpgradeLevel } from './economy.js';
+import { SNAIL_BAND, SNAIL_BOX_CX } from './entities/Snail.js';
+
+// ═══════════════════════════════════════════════════════════════
+// HOMESICKNESS BAND MARKERS — placeholder tell so you can see where the
+// charge bumps are. One flag per unlocked band line; brightens once the
+// snail has crossed it this trip.
+// ═══════════════════════════════════════════════════════════════
+function renderBandMarkers(ctx) {
+  const lvl = getUpgradeLevel('snail_range');
+  const snail = state.entities.snails[0];
+  if (!snail || lvl <= 0) return;
+  const crossed = snail.chargeSteps();
+  const gy = CONFIG.GROUND_Y;
+  ctx.save();
+  for (let k = 1; k <= lvl; k++) {
+    const fx = SNAIL_BOX_CX + k * SNAIL_BAND;
+    ctx.strokeStyle = 'rgba(90,60,30,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(fx, gy + 6); ctx.lineTo(fx, gy - 16); ctx.stroke();
+    ctx.fillStyle = k <= crossed ? 'rgba(232,123,160,0.85)' : 'rgba(232,123,160,0.35)';
+    ctx.beginPath(); ctx.moveTo(fx, gy - 16); ctx.lineTo(fx + 10, gy - 12.5); ctx.lineTo(fx, gy - 9); ctx.fill();
+  }
+  ctx.restore();
+}
 
 // ═══════════════════════════════════════════════════════════════
 // POLLEN BOX
@@ -101,6 +126,9 @@ export function render(ctx) {
   // Pollen box
   renderPollenBox(ctx);
 
+  // Snail band markers (behind everything on the ground)
+  renderBandMarkers(ctx);
+
   // Collect all ground entities and sort by y-position (depth sort)
   const allEntities = [
     ...state.entities.flowers,
@@ -177,7 +205,12 @@ export function render(ctx) {
     const dp = document.getElementById('debug-panel');
     dp.classList.add('visible');
     const interval = state.afidSpawnInterval > 0 ? (state.afidSpawnInterval / 1000).toFixed(1) + 's' : 'off';
+    const snail = state.entities.snails[0];
+    const living = state.entities.flowers.filter(f => f.state !== 'dying');
+    const avgHealth = living.length ? Math.round(living.reduce((a, f) => a + f.health, 0) / living.length * 100) + '%' : '—';
     dp.textContent = [
+      snail ? `Snail: ${snail.carrying}/${snail.capacity} · charge ${snail.chargeSteps()}/${getUpgradeLevel('snail_range')} ×${snail.multiplier().toFixed(1)}` : 'Snail: —',
+      `Garden health: ${avgHealth}`,
       `Flowers: ${state.entities.flowers.length}`,
       `Pollen (ground): ${state.entities.pollen.filter(p => p.state === 'grounded').length}`,
       `AFIDs: ${state.entities.afids.length}`,

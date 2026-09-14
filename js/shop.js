@@ -70,8 +70,9 @@ export function renderUpgradeList() {
     const btn = document.createElement('button');
     btn.className = 'upgrade-btn' + (canAfford ? '' : ' disabled');
     btn.innerHTML = `
-      <span class="upgrade-name">${upg.name}${upg.maxLevel ? '' : ` (Lv.${lvl})`}</span>
+      <span class="upgrade-name">${upg.name}${upg.maxLevel === 1 ? '' : ` (Lv.${lvl}${upg.maxLevel ? '/' + upg.maxLevel : ''})`}</span>
       <span class="upgrade-desc">${upg.desc} — ${upg.effect(lvl + 1)}</span>
+      ${upg.flavor ? `<span class="upgrade-flavor">${upg.flavor}</span>` : ''}
       <span class="upgrade-cost">Cost: ${cost} pollen</span>
     `;
     btn.onclick = () => {

@@ -34,10 +34,10 @@ export class Flower {
       });
     }
     // Color variation
-    const hue = rand(45, 60);
-    const sat = rand(70, 100);
-    const lit = rand(85, 97);
-    this.petalColor = `hsl(${hue}, ${sat}%, ${lit}%)`;
+    this.hue = rand(45, 60);
+    this.sat = rand(70, 100);
+    this.lit = rand(85, 97);
+    this.petalColor = `hsl(${this.hue}, ${this.sat}%, ${this.lit}%)`;
     // Center color swaps blue post-first-prestige. Captured at construction
     // so a mid-life prestige doesn't recolor existing flowers (they die in the wipe anyway).
     if (state.prestige > 0) {
@@ -76,6 +76,17 @@ export class Flower {
     this.dead = false;
     this.shakeAmount = 0;
     this.shakeDecay = 0;
+
+    // Health — set live by crowding (spacing.js); slows the whole life cycle
+    this.health = 1;
+    this.targetHealth = 1;
+    this.crowd = 0;
+    this.healthPrimed = false;
+  }
+
+  // 0 = healthy colours, 1 = fully drab (at the health floor)
+  get drab() {
+    return clamp((1 - this.health) / (1 - CONFIG.HEALTH_FLOOR), 0, 1);
   }
 
   get headX() {
@@ -92,9 +103,11 @@ export class Flower {
   }
 
   get stemColor() {
-    const r = Math.round(lerp(144, 34, this.stemColorT));
-    const g = Math.round(lerp(238, 139, this.stemColorT));
-    const b = Math.round(lerp(144, 34, this.stemColorT));
+    // Crowded stems drift toward olive
+    const d = this.drab * 0.75;
+    const r = Math.round(lerp(lerp(144, 34, this.stemColorT), 128, d));
+    const g = Math.round(lerp(lerp(238, 139, this.stemColorT), 120, d));
+    const b = Math.round(lerp(lerp(144, 34, this.stemColorT), 78, d));
     return `rgb(${r},${g},${b})`;
   }
 
@@ -110,9 +123,13 @@ export class Flower {
       this.shakeAmount = Math.max(0, this.shakeAmount - dt * 15);
     }
 
+    // Ease toward crowding health so plants wilt / perk up gradually
+    this.health += (this.targetHealth - this.health) * Math.min(1, dt * 1.2);
+    const hdt = dt * this.health; // crowding slows growth, maturing and petal drop
+
     switch (this.state) {
       case 'growing': {
-        this.growthElapsed += dt * 1000;
+        this.growthElapsed += hdt * 1000;
         this.growthProgress = clamp(this.growthElapsed / this.growthTime, 0, 1);
         if (this.growthProgress >= 1) {
           this.state = 'maturing';
@@ -123,7 +140,7 @@ export class Flower {
       }
 
       case 'maturing':
-        this.maturityElapsed += dt * 1000;
+        this.maturityElapsed += hdt * 1000;
         const matT = clamp(this.maturityElapsed / this.maturityDuration, 0, 1);
         this.maturityPetalsRevealed = Math.floor(matT * this.petals);
         this.stemColorT = matT;
@@ -138,7 +155,7 @@ export class Flower {
       case 'mature':
         this.stemColorT = 1;
         // Natural petal drop
-        this.petalDropTimer += dt * 1000;
+        this.petalDropTimer += hdt * 1000;
         if (this.petalDropTimer >= this.petalDropInterval) {
           this.petalDropTimer = 0;
           this.petalDropInterval = rand(...CONFIG.PETAL_DROP_INTERVAL);
@@ -284,6 +301,21 @@ export class Flower {
     ctx.quadraticCurveTo(baseX + this.stemCurve * 0.5 * gd, lerp(baseY, hy, 0.5), hx, hy);
     ctx.stroke();
 
+    // Striations: dark bands across the stem, fading in as the plant approaches maximally unhappy
+    const drab = this.drab;
+    if (drab > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(92,70,28,${(0.85 * Math.pow(drab, 1.5)).toFixed(3)})`;
+      ctx.lineWidth = 3 * scale;
+      ctx.lineCap = 'butt';
+      ctx.setLineDash([2 * scale, 3 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY);
+      ctx.quadraticCurveTo(baseX + this.stemCurve * 0.5 * gd, lerp(baseY, hy, 0.5), hx, hy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Leaves
     if (gd > 0.3) {
       const leafOpacity = clamp((gd - 0.3) / 0.3, 0, 1);
@@ -335,7 +367,10 @@ export class Flower {
         matPulse = Math.sin(pulseT * Math.PI) * 3 * scale;
       }
 
-      // Petals
+      // Petals — crowded plants lose saturation and a little lightness
+      const petalFill = drab > 0
+        ? `hsl(${this.hue}, ${this.sat * (1 - 0.85 * drab)}%, ${this.lit - 14 * drab}%)`
+        : this.petalColor;
       const petalsToDraw = this.state === 'growing' ? 0 : (this.state === 'maturing' ? this.maturityPetalsRevealed + 1 : this.petals);
       // Continuous maturity progress for smooth petal growth
       const matProgress = this.state === 'maturing' ? clamp(this.maturityElapsed / this.maturityDuration, 0, 1) * this.petals : this.petals;
@@ -356,7 +391,7 @@ export class Flower {
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(angle);
-        ctx.fillStyle = this.petalColor;
+        ctx.fillStyle = petalFill;
         ctx.beginPath();
         ctx.ellipse(0, 0, ppl * 0.5, ppw * 0.5, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -368,7 +403,11 @@ export class Flower {
 
       // Center
       const cr = hr * centerScale + matPulse * 0.5;
-      const [bR, bG, bB] = this.centerRGB;
+      // Crowded centers dull toward grey-brown
+      const dm = drab * 0.7;
+      const bR = lerp(this.centerRGB[0], 140, dm);
+      const bG = lerp(this.centerRGB[1], 120, dm);
+      const bB = lerp(this.centerRGB[2], 90, dm);
       const [dR, dG, dB] = this.centerDyingRGB;
       const cR = Math.round(lerp(bR, dR, centerColorShift));
       const cG = Math.round(lerp(bG, dG, centerColorShift));

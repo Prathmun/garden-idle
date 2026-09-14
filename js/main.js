@@ -6,6 +6,7 @@ import { openShop, initShopListeners, renderUpgradeList, drawAmbassador, updateA
 import { initInput } from './input.js';
 import { updateAfidSpawner, updateAmbient, updateGrassSpawner, trySpawnGrass } from './spawner.js';
 import { render } from './renderer.js';
+import { updateCrowding } from './spacing.js';
 import { logSnapshot } from './logging.js';
 import { Snail } from './entities/Snail.js';
 import { DungBeetle } from './entities/DungBeetle.js';
@@ -40,6 +41,9 @@ function gameLoop(timestamp) {
   lastTime = timestamp;
   state.time += dt;
   state._lastFrame = timestamp;
+
+  // Plant crowding → health targets (before flowers update)
+  updateCrowding();
 
   // Update all entities
   for (const seed of state.entities.seeds) seed.update(dt);

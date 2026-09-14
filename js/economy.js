@@ -13,6 +13,11 @@ export function getEffective(base, upgradeId, perLevel) {
   return base + getUpgradeLevel(upgradeId) * perLevel;
 }
 
+// Snail charge payout per band crossed
+export function getSnailStepValue() {
+  return getEffective(CONFIG.SNAIL_STEP_VALUE, 'snail_charge_value', CONFIG.SNAIL_STEP_VALUE_PER_LEVEL);
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ECONOMY HELPERS
 // ═══════════════════════════════════════════════════════════════
@@ -75,6 +80,12 @@ export const UPGRADES = [
     baseCost: 20, effect: lvl => `${Math.round((1 + lvl * 0.2) * 100)}% speed`,
   },
   {
+    id: 'spacing', name: 'Elbow Room',
+    desc: 'Crowded plants suffer less',
+    baseCost: 30, maxLevel: 5, requires: 'garden_plots',
+    effect: lvl => `−${Math.round(lvl * CONFIG.SPACING_UPGRADE_PER_LEVEL * 100)}% crowding`,
+  },
+  {
     id: 'snail', name: 'Hire Snail',
     desc: 'Auto-collects pollen from the ground',
     baseCost: 20, maxLevel: 1,
@@ -92,6 +103,22 @@ export const UPGRADES = [
     desc: '+1 pollen per snail trip',
     baseCost: 40, requires: 'snail',
     effect: lvl => `carries ${CONFIG.SNAIL_CAPACITY + lvl}`,
+  },
+  {
+    // Range: finite, one band per level. Starts well above pack cost and scales faster —
+    // pack limits charge early, range limits it late.
+    id: 'snail_range', name: 'Homesick Heart',
+    desc: 'Pollen is worth more the farther he strays',
+    flavor: "He's never liked leaving home. Every inch past the flowerbeds weighs a little heavier on his shell, and he frets the whole way out. But oh, the way back. The farther he strays from the box, the more he misses it, and the prouder he is of every grain he carries home. The Ladybug Court calls it devotion. He calls it being very, very brave.",
+    baseCost: 150, costScale: 2.6, maxLevel: CONFIG.SNAIL_BANDS, requires: 'snail',
+    effect: lvl => `${lvl * 20}% of the garden · up to ×${(1 + lvl * getSnailStepValue()).toFixed(1)}`,
+  },
+  {
+    // Charge value: indefinite, exponential cost
+    id: 'snail_charge_value', name: 'Homecoming Pride',
+    desc: 'Each band he crosses is worth more',
+    baseCost: 60, requires: 'snail_range',
+    effect: lvl => `×${(CONFIG.SNAIL_STEP_VALUE + lvl * CONFIG.SNAIL_STEP_VALUE_PER_LEVEL).toFixed(1)} per band`,
   },
   {
     id: 'beetle', name: 'Hire Beetle',
@@ -122,6 +149,7 @@ export function getUpgradeCost(upg) {
   const lvl = getUpgradeLevel(upg.id);
   if (upg.linearCost) return upg.baseCost * (lvl + 1);
   if (upg.logCost) return Math.ceil(upg.baseCost * Math.log2(lvl + 2));
+  if (upg.costScale) return Math.ceil(upg.baseCost * Math.pow(upg.costScale, lvl));
   return Math.ceil(upg.baseCost * Math.pow(CONFIG.UPGRADE_COST_SCALE, lvl));
 }
 

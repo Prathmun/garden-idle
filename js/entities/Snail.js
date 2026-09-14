@@ -1,7 +1,93 @@
 import { CONFIG } from '../config.js';
 import { rand, dist, moveToward, findNearest } from '../utils.js';
 import { state } from '../state.js';
-import { addPollen, getUpgradeLevel } from '../economy.js';
+import { addPollen, getUpgradeLevel, getSnailStepValue } from '../economy.js';
+
+// ═══════════════════════════════════════════════════════════════
+// HOMESICKNESS — the snail's charge is the farthest he's strayed from the
+// pollen box this trip (a left-to-right high-water mark; walking home never
+// raises it), counted in bands of the field. Each Homesick Heart level unlocks
+// one band. At deposit the whole pack gets the multiplier, then charge resets.
+// ═══════════════════════════════════════════════════════════════
+export const SNAIL_BOX_CX = CONFIG.BOX_X + CONFIG.BOX_W / 2;
+export const SNAIL_REACH = CONFIG.CANVAS_W - CONFIG.SNAIL_BAND_REACH_MARGIN - SNAIL_BOX_CX;
+export const SNAIL_BAND = SNAIL_REACH / CONFIG.SNAIL_BANDS;
+
+// Upgraded look — opalescent palette. The bright shell is concordant with the charge mechanic.
+const SHELL = { seafoam: '#B8E4CC', peach: '#E8C49A', rose: '#E87BA0', ice: '#8FBDD4', teal: '#3A5C5E' };
+const CHARGE_RGB = [215, 228, 255]; // Moonlight
+const chargeRGBA = a => `rgba(${CHARGE_RGB[0]},${CHARGE_RGB[1]},${CHARGE_RGB[2]},${a})`;
+
+// Spiral path the charge fills along, in unit coords (shell radius = 1)
+const SPIRAL_PTS = (() => {
+  const pts = [], T = 3.4 * Math.PI;
+  for (let th = 0; th <= T; th += 0.06) {
+    const r = 0.08 + (0.82 - 0.08) * (th / T);
+    pts.push([-0.08 + Math.cos(th + 0.8) * r, -0.08 + Math.sin(th + 0.8) * r]);
+  }
+  return pts;
+})();
+
+function grainDot(ctx, x, y, r, glow) {
+  if (glow > 0) { ctx.shadowColor = `rgba(255,220,50,${glow})`; ctx.shadowBlur = r * 2.2; }
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(200,160,0,0.6)'; ctx.lineWidth = Math.max(0.5, r * 0.18); ctx.stroke();
+}
+
+function chargeDot(ctx, x, y, r, glow) {
+  if (glow > 0) { ctx.shadowColor = chargeRGBA(glow); ctx.shadowBlur = r * 2.2; }
+  ctx.fillStyle = chargeRGBA(1);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(118,125,140,0.7)'; ctx.lineWidth = Math.max(0.5, r * 0.18); ctx.stroke();
+}
+
+// Banded opalescent shell
+function drawOpalShell(ctx, R) {
+  ctx.fillStyle = SHELL.seafoam;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+  const bands = [
+    { r: 0.72, c: SHELL.peach, a0: 0.35, a1: 5.9 },
+    { r: 0.50, c: SHELL.ice,   a0: 0.65, a1: 5.5 },
+    { r: 0.30, c: SHELL.peach, a0: 0.45, a1: 5.1 },
+  ];
+  ctx.lineCap = 'round';
+  for (const b of bands) {
+    ctx.strokeStyle = b.c; ctx.lineWidth = R * 0.17;
+    ctx.beginPath(); ctx.arc(-R * 0.08, -R * 0.08, R * b.r, b.a0, b.a1); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = SHELL.teal; ctx.lineWidth = Math.max(1, R * 0.11);
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = SHELL.rose;
+  ctx.beginPath(); ctx.arc(-R * 0.08, -R * 0.08, R * 0.14, 0, Math.PI * 2); ctx.fill();
+}
+
+// Charge meter: moonlight spiral that fills with charge, pulsing at max
+function drawChargeSpiral(ctx, R, t, fill) {
+  if (fill <= 0.001) return;
+  const isMax = fill >= 0.999, lots = fill >= 0.65;
+  const last = Math.max(1, Math.floor(SPIRAL_PTS.length * fill));
+  const pulse = isMax ? 0.6 + 0.4 * Math.sin(t * 5) : 0.85;
+  ctx.strokeStyle = chargeRGBA(pulse); ctx.lineWidth = R * 0.09; ctx.lineCap = 'round';
+  ctx.shadowColor = chargeRGBA(0.6); ctx.shadowBlur = R * 0.12;
+  ctx.beginPath();
+  for (let i = 0; i < last; i++) {
+    const [x, y] = SPIRAL_PTS[i];
+    if (i === 0) ctx.moveTo(x * R, y * R); else ctx.lineTo(x * R, y * R);
+  }
+  ctx.stroke(); ctx.shadowBlur = 0; ctx.lineCap = 'butt';
+  const [lx, ly] = SPIRAL_PTS[last - 1];
+  chargeDot(ctx, lx * R, ly * R, R * 0.09, 0.6);
+  if (lots && !isMax) {
+    const pi = Math.floor(((t % 2.2) / 2.2) * last);
+    const [px, py] = SPIRAL_PTS[Math.min(pi, last - 1)];
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath(); ctx.arc(px * R, py * R, R * 0.07, 0, Math.PI * 2); ctx.fill();
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════
 // ENTITY: SNAIL
@@ -20,8 +106,13 @@ export class Snail {
     this.bobPhase = rand(0, Math.PI * 2);
     this.eyePhase = rand(0, Math.PI * 2);
     this.idleTimer = 0;
+    this.peak = 0; // homesickness: farthest px right of the box this trip
     this.dead = false;
   }
+
+  rangeLevel() { return getUpgradeLevel('snail_range'); }
+  chargeSteps() { return Math.min(this.rangeLevel(), Math.floor(this.peak / SNAIL_BAND)); }
+  multiplier() { return 1 + this.chargeSteps() * getSnailStepValue(); }
 
   update(dt) {
     this.bobPhase += dt * 2;
@@ -64,14 +155,32 @@ export class Snail {
         break;
       }
     }
+
+    // Homesickness high-water mark — the walk home never raises it
+    this.peak = Math.max(this.peak, this.x - SNAIL_BOX_CX);
   }
 
   findPollen() {
     const target = findNearest(state.entities.pollen, this.x, this.y,
       CONFIG.SNAIL_DETECT_RANGE, p => p.state === 'grounded');
-    if (!target) return;
+    if (!target) {
+      // Nothing left to fetch — go home with what he has
+      if (this.carrying > 0) this.state = 'carrying';
+      return;
+    }
     this.target = target;
     this.state = 'seeking';
+  }
+
+  // He always collects to pack size. The old rule (charge past the threshold
+  // sends him home early) is kept behind CONFIG.SNAIL_CHARGE_SENDS_HOME.
+  shouldHeadHome() {
+    if (this.carrying >= this.capacity) return true;
+    if (CONFIG.SNAIL_CHARGE_SENDS_HOME && this.carrying > 0) {
+      const lvl = this.rangeLevel();
+      return lvl > 0 && this.chargeSteps() >= Math.max(1, Math.ceil(lvl * CONFIG.SNAIL_RETURN_THRESHOLD));
+    }
+    return false;
   }
 
   pickUp() {
@@ -79,7 +188,7 @@ export class Snail {
       this.target.state = 'carried';
       this.target.carriedBy = this;
       this.carrying++;
-      if (this.carrying >= this.capacity) {
+      if (this.shouldHeadHome()) {
         this.state = 'carrying';
       } else {
         this.state = 'idle'; // look for more
@@ -89,14 +198,15 @@ export class Snail {
   }
 
   deposit() {
-    // Deposit all carried pollen
-    const carried = state.entities.pollen.filter(p => p.carriedBy === this);
-    for (const p of carried) {
-      p.dead = true;
-      addPollen(1, 'snail');
+    // Deposit all carried pollen — the whole pack gets the homesickness multiplier
+    const carried = state.entities.pollen.filter(p => p.carriedBy === this && !p.dead);
+    for (const p of carried) p.dead = true;
+    if (carried.length > 0) {
+      addPollen(Math.round(carried.length * this.multiplier()), 'snail');
     }
     state.pollenBoxWiggle = 0.3;
     this.carrying = 0;
+    this.peak = 0; // charge resets on deposit
     this.state = 'idle';
     this.target = null;
     this.idleTimer = 0;
@@ -107,27 +217,51 @@ export class Snail {
     const bob = Math.sin(this.bobPhase) * 1;
     ctx.translate(this.x, this.y + bob);
     ctx.scale(this.direction, 1);
+    const t = state.time;
+    const lvl = this.rangeLevel();
 
-    // Shell
-    ctx.fillStyle = '#c4956a';
-    ctx.strokeStyle = '#8b6b4a';
-    ctx.lineWidth = 1.5;
+    if (lvl > 0) {
+      // Upgraded look: banded opalescent shell, moonlight charge spiral inside it
+      const fill = this.chargeSteps() / lvl;
+      ctx.save();
+      ctx.translate(0, -6);
+      drawOpalShell(ctx, 10);
+      ctx.beginPath(); ctx.arc(0, 0, 9.3, 0, Math.PI * 2); ctx.clip();
+      drawChargeSpiral(ctx, 10, t, fill);
+      ctx.restore();
+      if (fill >= 0.999) {
+        ctx.strokeStyle = chargeRGBA(0.4 + 0.3 * Math.sin(t * 6));
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(0, -6, 11.4, 0, Math.PI * 2); ctx.stroke();
+      }
+    } else {
+      // Base look
+      ctx.fillStyle = '#c4956a';
+      ctx.strokeStyle = '#8b6b4a';
+      ctx.lineWidth = 1.5;
 
-    // Spiral shell using arcs
-    ctx.beginPath();
-    ctx.arc(0, -6, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      // Spiral shell using arcs
+      ctx.beginPath();
+      ctx.arc(0, -6, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Shell spiral lines
-    ctx.strokeStyle = '#a07850';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(-1, -7, 6, 0.5, Math.PI * 1.8);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(-1, -7, 3, 0.5, Math.PI * 1.5);
-    ctx.stroke();
+      // Shell spiral lines
+      ctx.strokeStyle = '#a07850';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(-1, -7, 6, 0.5, Math.PI * 1.8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-1, -7, 3, 0.5, Math.PI * 1.5);
+      ctx.stroke();
+    }
+
+    // Pack tower — always a tower: carried grains stacked and wobbling above the shell
+    for (let i = 0; i < this.carrying; i++) {
+      const wob = Math.sin(t * 3 + i * 1.9) * (0.8 + i * 0.25);
+      grainDot(ctx, wob, -19 - i * 4.6, 2.1, 0.3);
+    }
 
     // Body
     ctx.fillStyle = '#d4b896';
@@ -158,17 +292,6 @@ export class Snail {
     ctx.arc(13 + eyeWobble, -12, 1.5, 0, Math.PI * 2);
     ctx.arc(20 + eyeWobble, -12, 1.5, 0, Math.PI * 2);
     ctx.fill();
-
-    // Carried pollen indicator
-    if (this.carrying > 0) {
-      ctx.fillStyle = '#FFD700';
-      ctx.shadowColor = 'rgba(255,220,50,0.5)';
-      ctx.shadowBlur = 4;
-      ctx.beginPath();
-      ctx.arc(0, -18, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    }
 
     ctx.restore();
   }

@@ -79,6 +79,26 @@ export const CONFIG = {
   SNAIL_CAPACITY: 1,
   SNAIL_DETECT_RANGE: 1000,
 
+  // Snail homesickness charge — the farthest he's strayed from the box this trip,
+  // counted in bands of the field. Range upgrade (Homesick Heart) unlocks bands;
+  // charge value upgrade raises the payout per band. Whole pack gets the multiplier.
+  SNAIL_BANDS: 5,
+  SNAIL_BAND_REACH_MARGIN: 40,     // px short of the right edge where the last band line sits
+  SNAIL_STEP_VALUE: 0.2,           // multiplier per band crossed
+  SNAIL_STEP_VALUE_PER_LEVEL: 0.1, // added per charge value upgrade
+  SNAIL_CHARGE_SENDS_HOME: false,  // old rule: head home once charge crosses the threshold (kept for reference)
+  SNAIL_RETURN_THRESHOLD: 1.0,     // fraction of max charge; only used when the flag above is on
+
+  // Plant spacing — seeds nudge off neighbours on landing; crowded plants lose health,
+  // which slows their whole life cycle. Depth (random y) counts less than left-right.
+  NUDGE_RADIUS: 14,                // closest two plants can land
+  NUDGE_SEARCH: 300,               // px searched for a clear spot before giving up (soft rule)
+  CROWD_DEPTH_WEIGHT: 0.5,
+  CROWD_RADIUS: 55,                // neighbours inside this cost health, closer ones more
+  CROWD_STRENGTH: 0.25,            // health lost per full neighbour
+  HEALTH_FLOOR: 0.4,               // most crowded plant runs at this speed
+  SPACING_UPGRADE_PER_LEVEL: 0.15, // Elbow Room: crowd strength reduction per level
+
   // Dung Beetle
   BEETLE_SPEED: 30,
   BEETLE_DETECT_RANGE: 1200,

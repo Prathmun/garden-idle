@@ -134,6 +134,7 @@ export class Pollen {
   }
 
   render(ctx) {
+    if (this.state === 'carried') return; // shown as the snail's pollen tower
     ctx.save();
     const r = CONFIG.POLLEN_RADIUS;
 
