@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Plant Collision Sandbox</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #2c3e40;
+    min-height: 100vh;
+    padding: 24px 20px 60px;
+    color: #e8f0f0;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 20px; color: #B8E4CC; }
+  .sub { font-size: 12.5px; color: #9db8b0; margin: 6px 0 14px; max-width: 880px; }
+  #stage { width: 100%; border-radius: 12px; display: block; cursor: crosshair; box-shadow: 0 4px 18px rgba(0,0,0,0.4); }
+  .panel { display: flex; flex-wrap: wrap; gap: 14px 22px; background: #22333579; border: 1px solid #3A5C5E; border-radius: 12px; padding: 14px 18px; margin-top: 14px; font-size: 12px; align-items: center; }
+  .ctl { display: flex; flex-direction: column; gap: 3px; min-width: 130px; }
+  .ctl label { color: #B8E4CC; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .ctl label output { color: #FFD700; font-weight: 700; }
+  .ctl input[type=range] { accent-color: #E87BA0; width: 100%; }
+  .ctl select { background: #1b2a2c; color: #e8f0f0; border: 1px solid #3A5C5E; border-radius: 6px; padding: 3px 6px; }
+  .ctl .note { font-size: 10px; color: #9db8b0; }
+  .chk { display: flex; align-items: center; gap: 6px; color: #B8E4CC; font-weight: 600; }
+  button { background: #1b2a2c; color: #e8f0f0; border: 1px solid #3A5C5E; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: #E87BA0; }
+  .hud { display: flex; gap: 22px; margin-top: 12px; flex-wrap: wrap; }
+  .stat { background: #22333579; border: 1px solid #3A5C5E; border-radius: 10px; padding: 8px 16px; }
+  .stat b { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #9db8b0; }
+  .stat span { font-size: 17px; color: #FFD700; font-weight: 700; }
+  .stat small { font-size: 11px; color: #cfe2d8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Plant Collision Sandbox — nudge + crowding</h1>
+  <p class="sub">Click (or hold) in the sky to drop seeds, as in the game. When a seed lands within the
+  <strong>nudge radius</strong> of another plant it skids sideways until it's clear, so plants can still sit close, just
+  not pixel close. Every plant counts its neighbours inside the <strong>crowd radius</strong> (closer counts more) and
+  loses health for it, down to a floor. Health slows the <strong>whole life cycle</strong> (growth, maturing, petal drop,
+  and so pollen) and drains colour: <strong>drab is the tell</strong>, and unhealthy stems grow
+  <strong>striations</strong> that darken as the plant nears the health floor. Crowding is <strong>live</strong>: when a
+  neighbour dies, the survivors perk back up. Depth (the random y) counts less than left-right distance, so the player
+  isn't punished much for a decision they didn't make. Flowers, timings and geometry are ported from the game.</p>
+  <canvas id="stage" width="960" height="420"></canvas>
+  <div class="panel">
+    <div class="ctl"><label>Nudge radius (px) <output id="o-nudge">14</output></label><input type="range" id="nudge" min="0" max="40" value="14">
+      <span class="note">closest two plants can land</span></div>
+    <div class="ctl"><label>Depth weight <output id="o-depthw">0.50</output></label><input type="range" id="depthw" min="0" max="100" value="50">
+      <span class="note">how much depth distance counts vs left-right</span></div>
+    <div class="ctl"><label>Crowd radius (px) <output id="o-crowd">55</output></label><input type="range" id="crowd" min="15" max="120" value="55">
+      <span class="note">neighbours inside this cost health</span></div>
+    <div class="ctl"><label>Crowd strength <output id="o-str">0.25</output></label><input type="range" id="str" min="0" max="100" value="25">
+      <span class="note">health lost per full neighbour</span></div>
+    <div class="ctl"><label>Health floor <output id="o-floor">40%</output></label><input type="range" id="floor" min="10" max="95" value="40">
+      <span class="note">most crowded plant runs at this speed</span></div>
+    <div class="ctl"><label>Spacing upgrade <output id="o-upg">0</output></label><input type="range" id="upg" min="0" max="5" value="0">
+      <span class="note">each level −15% crowd strength</span></div>
+    <div class="ctl"><label>Max plants (plots) <output id="o-cap">30</output></label><input type="range" id="cap" min="1" max="40" value="30"></div>
+    <div class="ctl"><label>Time scale</label>
+      <select id="ts"><option value="1">1× (game speed)</option><option value="3" selected>3×</option><option value="10">10×</option><option value="30">30×</option></select></div>
+    <label class="chk"><input type="checkbox" id="radii"> show radii + health</label>
+    <label class="chk" title="Dark bands across unhealthy stems; opacity rises as the plant nears the health floor."><input type="checkbox" id="striate" checked> striated stems</label>
+    <label class="chk" title="Prestige behaviour, at 50% instead of the game's 5% so you can watch self-dropped seeds get nudged."><input type="checkbox" id="seeddrop"> dying flowers drop a seed nearby</label>
+    <button id="b-scatter">Scatter 10</button>
+    <button id="b-cluster">Drop cluster of 8</button>
+    <button id="b-starter">Starter garden</button>
+    <button id="b-clear">Clear</button>
+  </div>
+  <div class="hud">
+    <div class="stat"><b>Plants</b><span id="h-plants">0 / 30</span></div>
+    <div class="stat"><b>Garden health</b><span id="h-health">—</span><small id="h-crowded"></small></div>
+    <div class="stat"><b>Pollen / min</b><span id="h-ppm">0</span><small> (game time)</small></div>
+    <div class="stat"><b>Nudges</b><small id="h-nudge">—</small></div>
+  </div>
+</div>
+
+<script>
+// ═══ geometry + lifecycle (from config.js; sky trimmed so the garden fills the view) ═══
+const W=960, H=420, GROUND_H=128, GROUND_Y=H-GROUND_H;
+const BOX = { x:30, w:55, h:45, y:GROUND_Y+15 };
+const FIELD_L = BOX.x+BOX.w+10, FIELD_R = W-15;
+const CFG = {
+  GROWTH_TIME:[24000,36000], MATURITY:[1500,2500], PETALS:[3,5], PETAL_DROP:[5000,9000],
+  STEM:[60,100], HEAD_R:[10,14], PETAL_LEN:[14,22], DEPTH:[0.15,0.85], SEED_FALL:200,
+};
+const CENTER_RGB=[218,165,32], CENTER_DYING_RGB=[165,90,32];
+// drab targets — where a fully crowded plant's colours drift to
+const DRAB_STEM=[128,120,78], DRAB_CENTER=[140,120,90];
+
+const rand=(a,b)=>a+Math.random()*(b-a);
+const randInt=(a,b)=>Math.floor(rand(a,b+1));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function mixRGB(a,b,t){ return [0,1,2].map(i=>Math.round(lerp(a[i],b[i],t))); }
+
+const ui = id => document.getElementById(id);
+function nudgeR(){ return +ui('nudge').value; }
+function depthW(){ return +ui('depthw').value/100; }
+function crowdR(){ return +ui('crowd').value; }
+function strength(){ return (+ui('str').value/100) * (1 - 0.15*(+ui('upg').value)); }
+function floorH(){ return +ui('floor').value/100; }
+function maxPlants(){ return +ui('cap').value; }
+
+// depth counts less than left-right — y is random, not the player's decision
+function wdist(ax,ay,bx,by){ return Math.hypot(ax-bx, (ay-by)*depthW()); }
+
+const flowers=[], seeds=[], pollen=[], popups=[];
+let simT=0;
+const pollenLog=[];           // sim-time stamps of petal drops, for pollen/min
+let landed=0, nudged=0, nudgeTotal=0;
+
+// ═══ nudge: slide the landing seed to the nearest clear x (searching outward, both sides) ═══
+const NUDGE_SEARCH = 300;   // px — past this, the seed gives up and lands where it fell (soft rule)
+function resolveNudge(x,y){
+  const R=nudgeR();
+  if (R<=0) return x;
+  const others=[];
+  for (const f of flowers) if (f.state!=='dying') others.push([f.x,f.y]);
+  for (const s of seeds) if (s.state==='skid') others.push([s.toX,s.y]);
+  const clear = cx => others.every(o => wdist(cx,y,o[0],o[1]) >= R);
+  if (clear(x)) return x;
+  // prefer sliding away from the nearest neighbour, like bouncing off its leaves
+  let near=others[0], nd=1e9;
+  for (const o of others){ const d=wdist(x,y,o[0],o[1]); if (d<nd){ nd=d; near=o; } }
+  const side = Math.abs(x-near[0])<0.01 ? (Math.random()<0.5?-1:1) : Math.sign(x-near[0]);
+  for (let off=1; off<=NUDGE_SEARCH; off++){
+    for (const s of [side,-side]){
+      const cx=x+s*off;
+      if (cx>=FIELD_L && cx<=FIELD_R && clear(cx)) return cx;
+    }
+  }
+  return x;
+}
+
+class Seed {
+  constructor(x,y){
+    this.x=x; this.y=y;
+    this.targetY=GROUND_Y+rand(GROUND_H*CFG.DEPTH[0], GROUND_H*CFG.DEPTH[1]);
+    this.wobble=0; this.state='falling'; this.dead=false;
+  }
+  update(dt){
+    if (this.state==='falling'){
+      this.wobble+=dt*5; this.x+=Math.sin(this.wobble)*0.5; this.y+=CFG.SEED_FALL*dt;
+      if (this.y>=this.targetY){ this.y=this.targetY; this.land(); }
+    } else if (this.state==='skid'){
+      this.skidT+=dt/0.3;
+      const k=clamp(this.skidT,0,1), e=k*(2-k);
+      this.x=lerp(this.fromX,this.toX,e);
+      if (this.skidT>=1) this.sprout();
+    }
+  }
+  land(){
+    landed++;
+    const nx=resolveNudge(this.x,this.y);
+    if (Math.abs(nx-this.x)>0.5){
+      nudged++; nudgeTotal+=Math.abs(nx-this.x);
+      this.state='skid'; this.fromX=this.x; this.toX=nx; this.skidT=0;
+    } else this.sprout();
+  }
+  sprout(){ this.dead=true; flowers.push(new Flower(this.x,this.y,randInt(...CFG.PETALS))); }
+  render(ctx){
+    ctx.save(); ctx.translate(this.x,this.y); ctx.rotate(Math.sin(this.wobble)*0.3);
+    ctx.fillStyle='#8B6914';
+    ctx.beginPath(); ctx.ellipse(0,0,4*0.6,4,0,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#6B4F10'; ctx.lineWidth=0.5; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+class Flower {
+  constructor(x,y,petals){
+    this.x=x; this.y=y; this.petals=petals; this.maxPetals=petals;
+    this.stemHeight=rand(...CFG.STEM); this.stemCurve=rand(-15,15);
+    this.headR=rand(...CFG.HEAD_R); this.petalLen=rand(...CFG.PETAL_LEN); this.petalW=this.petalLen*rand(0.35,0.5);
+    this.leaves=[]; const lc=Math.floor(rand(1,3));
+    for (let i=0;i<lc;i++) this.leaves.push({ t:rand(0.25,0.7), side:Math.random()>0.5?1:-1, size:rand(6,10) });
+    this.hue=rand(45,60); this.sat=rand(70,100); this.lit=rand(85,97);
+    this.state='growing'; this.growthProgress=0; this.growthTime=rand(...CFG.GROWTH_TIME); this.growthElapsed=0;
+    this.maturityDuration=rand(...CFG.MATURITY); this.maturityElapsed=0; this.petalsRevealed=0;
+    this.stemColorT=0;
+    this.petalDropTimer=0; this.petalDropInterval=rand(...CFG.PETAL_DROP);
+    this.deathElapsed=0; this.dead=false;
+    this.health=1; this.targetHealth=1; this.crowd=0; this.fresh=true;
+  }
+  get growthDisplay(){ return this.state==='growing' ? this.growthProgress : 1; }
+  get depthScale(){ return lerp(0.8,1.0,(this.y-GROUND_Y)/GROUND_H); }
+  get headX(){ return this.x+this.stemCurve*this.growthDisplay; }
+  get headY(){ return this.y-this.stemHeight*this.growthDisplay; }
+  // 0 = healthy colours, 1 = fully drab (at the health floor)
+  get drab(){ const f=floorH(); return f>=1 ? 0 : clamp((1-this.health)/(1-f),0,1); }
+
+  update(dt){
+    if (this.fresh){ this.health=this.targetHealth; this.fresh=false; }
+    this.health += (this.targetHealth-this.health)*Math.min(1,dt*1.2);   // perk up / wilt gradually
+    const hdt = dt*this.health;                                          // crowding slows the whole life cycle
+    switch (this.state){
+      case 'growing':
+        this.growthElapsed+=hdt*1000;
+        this.growthProgress=clamp(this.growthElapsed/this.growthTime,0,1);
+        if (this.growthProgress>=1){ this.state='maturing'; this.maturityElapsed=0; this.petalsRevealed=0; }
+        break;
+      case 'maturing': {
+        this.maturityElapsed+=hdt*1000;
+        const m=clamp(this.maturityElapsed/this.maturityDuration,0,1);
+        this.petalsRevealed=Math.floor(m*this.petals); this.stemColorT=m;
+        if (this.maturityElapsed>=this.maturityDuration){ this.state='mature'; this.petalsRevealed=this.petals; this.stemColorT=1; this.petalDropTimer=0; }
+        break;
+      }
+      case 'mature':
+        this.petalDropTimer+=hdt*1000;
+        if (this.petalDropTimer>=this.petalDropInterval){
+          this.petalDropTimer=0; this.petalDropInterval=rand(...CFG.PETAL_DROP);
+          this.dropPetal();
+        }
+        break;
+      case 'dying':
+        this.deathElapsed+=dt*1000;
+        if (this.deathElapsed>=800) this.dead=true;
+        break;
+    }
+  }
+  dropPetal(){
+    if (this.petals<=0) return;
+    this.petals--;
+    const a=(Math.PI*2/(this.petals+1))*this.petals;
+    pollen.push(new Pollen(this.headX+Math.cos(a)*this.petalLen*0.5, this.headY+Math.sin(a)*this.petalLen*0.5, this.y));
+    pollenLog.push(simT);
+    if (this.petals<=0){
+      if (ui('seeddrop').checked && Math.random()<0.5) seeds.push(new Seed(this.x+rand(-30,30), this.headY));
+      this.state='dying'; this.deathElapsed=0;
+    }
+  }
+  stemRGB(drab){
+    const t=this.stemColorT;
+    const c=mixRGB([lerp(144,34,t),lerp(238,139,t),lerp(144,34,t)], DRAB_STEM, drab*0.75);
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+  }
+  render(ctx){
+    const scale=this.depthScale, gd=this.growthDisplay, drab=this.drab;
+    let alpha=1, shrink=1;
+    if (this.state==='dying'){ const k=clamp(this.deathElapsed/800,0,1); alpha=1-k; shrink=1-0.5*k; }
+    ctx.save(); ctx.globalAlpha=alpha;
+    const baseX=this.x, baseY=this.y, hx=baseX+this.stemCurve*gd, hy=baseY-this.stemHeight*gd;
+    const stem=this.stemRGB(drab);
+    // stem
+    ctx.strokeStyle=stem; ctx.lineWidth=3*scale; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(baseX,baseY);
+    ctx.quadraticCurveTo(baseX+this.stemCurve*0.5*gd, lerp(baseY,hy,0.5), hx, hy); ctx.stroke();
+    // striations: dark bands across the stem, fading in as the plant approaches maximally unhappy
+    if (ui('striate').checked && drab>0.02){
+      ctx.save();
+      ctx.strokeStyle=`rgba(92,70,28,${(0.85*Math.pow(drab,1.5)).toFixed(3)})`;
+      ctx.lineWidth=3*scale; ctx.lineCap='butt'; ctx.setLineDash([2*scale, 3*scale]);
+      ctx.beginPath(); ctx.moveTo(baseX,baseY);
+      ctx.quadraticCurveTo(baseX+this.stemCurve*0.5*gd, lerp(baseY,hy,0.5), hx, hy); ctx.stroke();
+      ctx.restore();
+    }
+    // leaves
+    if (gd>0.3){
+      const lo=clamp((gd-0.3)/0.3,0,1);
+      for (const leaf of this.leaves){
+        if (gd<leaf.t) continue;
+        const lt=leaf.t*gd;
+        ctx.save(); ctx.globalAlpha=alpha*lo; ctx.fillStyle=stem;
+        ctx.translate(lerp(baseX,hx,lt), lerp(baseY,hy,lt)); ctx.rotate(leaf.side*0.8); ctx.scale(scale,scale);
+        ctx.beginPath(); ctx.moveTo(0,0);
+        ctx.quadraticCurveTo(leaf.side*leaf.size,-leaf.size*0.6,leaf.side*leaf.size*0.5,-leaf.size);
+        ctx.quadraticCurveTo(0,-leaf.size*0.4,0,0); ctx.fill(); ctx.restore();
+      }
+    }
+    // head
+    if (gd>0.7){
+      ctx.globalAlpha=alpha*clamp((gd-0.7)/0.3,0,1);
+      const budScale=this.state==='growing' ? lerp(0.3,0.7,clamp((gd-0.7)/0.3,0,1)) : 1;
+      const hr=this.headR*scale*budScale, pl=this.petalLen*scale, pw=this.petalW*scale;
+      let matPulse=0;
+      if (this.state==='maturing'){
+        const per=this.maturityDuration/this.maxPetals, pt=(this.maturityElapsed%per)/per;
+        matPulse=Math.sin(pt*Math.PI)*3*scale;
+      }
+      const toDraw=this.state==='growing' ? 0 : (this.state==='maturing' ? this.petalsRevealed+1 : this.petals);
+      const matProg=this.state==='maturing' ? clamp(this.maturityElapsed/this.maturityDuration,0,1)*this.petals : this.petals;
+      // drab tell: petals lose saturation and a little lightness
+      const pc=`hsl(${this.hue}, ${this.sat*(1-0.85*drab)}%, ${this.lit-14*drab}%)`;
+      for (let i=0;i<Math.min(toDraw,this.maxPetals);i++){
+        const g=this.state==='maturing' ? clamp(matProg-i,0,1) : 1;
+        if (g<=0) continue;
+        const e=g*(2-g), ppl=pl*e, ppw=pw*e, pd=(hr+ppl*0.3+matPulse)*e;
+        const a=(Math.PI*2/this.maxPetals)*i-Math.PI/2;
+        ctx.save(); ctx.translate(hx+Math.cos(a)*pd, hy+Math.sin(a)*pd); ctx.rotate(a);
+        ctx.fillStyle=pc; ctx.beginPath(); ctx.ellipse(0,0,ppl*0.5,ppw*0.5,0,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle='rgba(200,180,100,0.3)'; ctx.lineWidth=0.5; ctx.stroke(); ctx.restore();
+      }
+      const dk=this.state==='dying' ? clamp(this.deathElapsed/400,0,1) : 0;
+      const c=mixRGB(mixRGB(CENTER_RGB,DRAB_CENTER,drab*0.7), CENTER_DYING_RGB, dk);
+      ctx.fillStyle=`rgb(${c[0]},${c[1]},${c[2]})`;
+      ctx.beginPath(); ctx.arc(hx,hy,Math.max(1,hr*shrink+matPulse*0.5),0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.lineWidth=1; ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+class Pollen {
+  constructor(x,y,baseY){
+    this.x=x; this.y=y; this.vy=rand(20,40); this.vx=rand(-10,10);
+    this.groundY=clamp(baseY+rand(-8,8), GROUND_Y+6, H-6); this.age=0; this.grounded=false; this.dead=false;
+  }
+  update(dt){
+    if (!this.grounded){
+      this.x+=this.vx*dt; this.y+=this.vy*dt;
+      if (this.y>=this.groundY){ this.y=this.groundY; this.grounded=true; }
+    } else { this.age+=dt; if (this.age>4) this.dead=true; }
+  }
+  render(ctx){
+    ctx.globalAlpha=this.grounded ? Math.max(0,1-this.age/4) : 1;
+    ctx.shadowColor='rgba(255,220,50,0.4)'; ctx.shadowBlur=6;
+    ctx.fillStyle='#FFD700'; ctx.beginPath(); ctx.arc(this.x,this.y,4,0,Math.PI*2); ctx.fill();
+    ctx.shadowBlur=0; ctx.globalAlpha=1;
+  }
+}
+
+// ═══ crowding: live, every frame — each plant's health from its neighbours ═══
+function updateCrowding(){
+  const R=crowdR(), s=strength(), fl=floorH();
+  const alive=flowers.filter(f=>f.state!=='dying');
+  for (const f of alive){
+    let c=0;
+    for (const g of alive){
+      if (g===f) continue;
+      const d=wdist(f.x,f.y,g.x,g.y);
+      if (d<R) c+=1-d/R;           // closer neighbours count more
+    }
+    f.crowd=c;
+    f.targetHealth=clamp(1-s*c, fl, 1);
+  }
+}
+
+function plantCount(){ return seeds.length + flowers.filter(f=>f.state!=='dying').length; }
+function plant(x,y){
+  if (plantCount()>=maxPlants()){ popups.push({ x, y, text:'plots full', age:0 }); return false; }
+  seeds.push(new Seed(clamp(x,FIELD_L,FIELD_R), y));
+  return true;
+}
+function growNow(f){
+  f.state='mature'; f.growthProgress=1; f.stemColorT=1; f.petalsRevealed=f.petals;
+  f.petalDropTimer=rand(0,f.petalDropInterval);
+}
+
+// ═══ input ═══
+const cv=ui('stage'), ctx=cv.getContext('2d');
+function coords(e){ const r=cv.getBoundingClientRect(); return { x:(e.clientX-r.left)*(W/r.width), y:(e.clientY-r.top)*(H/r.height) }; }
+let holding=false, holdX=0, holdY=0, holdTimer=0;
+cv.addEventListener('mousedown', e=>{
+  const p=coords(e); holdX=p.x; holdY=p.y;
+  if (p.y<GROUND_Y){ holding=true; holdTimer=0; plant(p.x,p.y); }
+});
+cv.addEventListener('mousemove', e=>{ const p=coords(e); holdX=p.x; holdY=p.y; });
+window.addEventListener('mouseup', ()=>{ holding=false; });
+cv.addEventListener('mouseleave', ()=>{ holding=false; });
+
+ui('b-scatter').addEventListener('click', ()=>{ for (let i=0;i<10;i++) plant(rand(FIELD_L,FIELD_R), rand(20,120)); });
+ui('b-cluster').addEventListener('click', ()=>{ for (let i=0;i<8;i++) plant(480+rand(-6,6), 40-i*35); });
+ui('b-clear').addEventListener('click', ()=>{ flowers.length=0; seeds.length=0; pollen.length=0; pollenLog.length=0; landed=nudged=nudgeTotal=0; });
+
+for (const [id,fmt] of [
+  ['nudge',v=>v], ['depthw',v=>(v/100).toFixed(2)], ['crowd',v=>v], ['str',v=>(v/100).toFixed(2)],
+  ['floor',v=>v+'%'], ['upg',v=>v], ['cap',v=>v],
+]) ui(id).addEventListener('input', ()=>{ ui('o-'+id).textContent=fmt(+ui(id).value); });
+
+// starter garden: a spread-out row and a tight clump, already grown, so the contrast is visible immediately
+function seedGarden(){
+  for (const x of [160, 290, 700, 830]){ const f=new Flower(x, GROUND_Y+rand(30,90), randInt(4,5)); growNow(f); flowers.push(f); }
+  for (let i=0;i<5;i++){ const f=new Flower(470+i*16+rand(-3,3), GROUND_Y+rand(25,95), randInt(4,5)); growNow(f); flowers.push(f); }
+}
+seedGarden();
+ui('b-starter').addEventListener('click', seedGarden);
+
+// ═══ loop ═══
+function updateSim(dt){
+  simT+=dt;
+  updateCrowding();
+  for (const s of seeds) s.update(dt);
+  for (const f of flowers) f.update(dt);
+  for (const p of pollen) p.update(dt);
+  for (let i=seeds.length-1;i>=0;i--) if (seeds[i].dead) seeds.splice(i,1);
+  for (let i=flowers.length-1;i>=0;i--) if (flowers[i].dead) flowers.splice(i,1);
+  for (let i=pollen.length-1;i>=0;i--) if (pollen[i].dead) pollen.splice(i,1);
+  while (pollenLog.length && pollenLog[0] < simT-60) pollenLog.shift();
+}
+
+function updateHud(){
+  const alive=flowers.filter(f=>f.state!=='dying');
+  ui('h-plants').textContent=plantCount()+' / '+maxPlants();
+  if (alive.length){
+    const avg=alive.reduce((a,f)=>a+f.health,0)/alive.length;
+    ui('h-health').textContent=Math.round(avg*100)+'%';
+    ui('h-crowded').textContent=' · '+alive.filter(f=>f.health<0.9).length+' crowded';
+  } else { ui('h-health').textContent='—'; ui('h-crowded').textContent=''; }
+  ui('h-ppm').textContent=pollenLog.length;
+  ui('h-nudge').textContent = landed ? nudged+' of '+landed+' seeds nudged · avg '+(nudged?Math.round(nudgeTotal/nudged):0)+'px' : '—';
+}
+
+function drawSim(){
+  const sky=ctx.createLinearGradient(0,0,0,GROUND_Y);
+  sky.addColorStop(0,'#87CEEB'); sky.addColorStop(1,'#b8e4f9');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,GROUND_Y);
+  const gr=ctx.createLinearGradient(0,GROUND_Y,0,H);
+  gr.addColorStop(0,'#8B7355'); gr.addColorStop(1,'#6B4226');
+  ctx.fillStyle=gr; ctx.fillRect(0,GROUND_Y,W,H-GROUND_Y);
+  // pollen box, for scale
+  ctx.fillStyle='#c9a227'; ctx.fillRect(BOX.x,BOX.y,BOX.w,BOX.h);
+  ctx.strokeStyle='#8a6d1a'; ctx.lineWidth=2; ctx.strokeRect(BOX.x,BOX.y,BOX.w,BOX.h);
+  // radii overlay (drawn under the plants): nudge = solid, crowd = dashed; ellipses because depth counts less
+  const showRadii=ui('radii').checked;
+  if (showRadii){
+    const w=depthW();
+    for (const f of flowers){
+      if (f.state==='dying') continue;
+      const ry=r=>w>0 ? Math.min(GROUND_H, r/w) : GROUND_H;
+      ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+      ctx.beginPath(); ctx.ellipse(f.x,f.y,crowdR(),ry(crowdR()),0,0,Math.PI*2); ctx.stroke();
+      ctx.setLineDash([]); ctx.strokeStyle='rgba(232,123,160,0.7)';
+      ctx.beginPath(); ctx.ellipse(f.x,f.y,nudgeR(),ry(nudgeR()),0,0,Math.PI*2); ctx.stroke();
+    }
+  }
+  // plants back-to-front by depth
+  const drawOrder=[...flowers].sort((a,b)=>a.y-b.y);
+  for (const f of drawOrder) f.render(ctx);
+  for (const s of seeds) s.render(ctx);
+  for (const p of pollen) p.render(ctx);
+  if (showRadii){
+    ctx.font='bold 10px sans-serif'; ctx.textAlign='center';
+    for (const f of flowers){
+      if (f.state==='dying') continue;
+      ctx.fillStyle=f.health<0.9 ? '#ffd0dc' : '#ffffff';
+      ctx.fillText(Math.round(f.health*100)+'%', f.headX, f.headY-30);
+    }
+  }
+  ctx.font='bold 12px sans-serif'; ctx.textAlign='center';
+  for (const p of popups){
+    ctx.globalAlpha=Math.max(0,1-p.age/1.2); ctx.fillStyle='#fff8dc';
+    ctx.fillText(p.text,p.x,p.y); ctx.globalAlpha=1;
+  }
+}
+
+let lastMs=0;
+function frame(ms){
+  const realDt=Math.min(0.05,(ms-lastMs)/1000); lastMs=ms;
+  if (holding && holdY<GROUND_Y){
+    holdTimer+=realDt;
+    if (holdTimer>0.15){ holdTimer=0; plant(holdX+rand(-3,3), holdY); }
+  }
+  for (let i=popups.length-1;i>=0;i--){ popups[i].age+=realDt; popups[i].y-=14*realDt; if (popups[i].age>1.2) popups.splice(i,1); }
+  updateSim(realDt * +ui('ts').value);
+  updateHud();
+  drawSim();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

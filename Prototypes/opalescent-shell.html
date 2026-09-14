@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Opalescent Shell — 5 Prototypes</title>
+<style>
+  :root {
+    --seafoam: #B8E4CC; --peach: #E8C49A; --rose: #E87BA0;
+    --ice: #8FBDD4; --teal: #3A5C5E;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: linear-gradient(#87CEEB, #b8e4f9 55%, #8B7355 55.2%, #6B4226);
+    background-attachment: fixed;
+    min-height: 100vh;
+    padding: 28px 20px 60px;
+    color: #2c3e40;
+  }
+  header { max-width: 1240px; margin: 0 auto 20px; background: rgba(255,255,255,0.88); border-radius: 14px; padding: 18px 24px; box-shadow: 0 3px 14px rgba(0,0,0,0.15); }
+  h1 { font-size: 22px; color: #3A5C5E; }
+  header p { font-size: 13px; margin-top: 6px; color: #4a5b5d; max-width: 900px; }
+  .palette { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .swatch { display: flex; align-items: center; gap: 6px; font-size: 11.5px; background: #fff; border-radius: 20px; padding: 3px 10px 3px 4px; border: 1px solid #e0e0e0; }
+  .swatch i { width: 18px; height: 18px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,0.15); }
+  .grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .card { background: rgba(255,255,255,0.92); border-radius: 14px; padding: 16px; box-shadow: 0 3px 14px rgba(0,0,0,0.18); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .card h2 { font-size: 15.5px; color: #3A5C5E; align-self: flex-start; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; background: #E87BA0; color: #fff; border-radius: 10px; padding: 2px 8px; font-weight: 600; }
+  .badge.static { background: #9db8a8; }
+  .card p { font-size: 12px; color: #55676a; align-self: flex-start; min-height: 48px; }
+  canvas.zoom { background: radial-gradient(circle at 42% 38%, #f4fbff, #d9edf5); border-radius: 12px; border: 1px solid #cfe2e8; }
+  .striplabel { font-size: 10.5px; color: #7a8a8c; align-self: flex-start; margin-top: 2px; }
+  canvas.strip { border-radius: 8px; border: 1px solid #cfe2e8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Opalescent Shell — 5 Prototypes</h1>
+  <p>Snail shell tier-break visual (V2+ "Snail opalescent upgrade"). All five are drawn with the same canvas
+     calls as <code>Snail.render()</code> — geometry matches the game shell (r=10 circle at (0,−6)), so a winner ports directly.
+     Variants 4 and 5 shimmer. Each card shows an 8× zoom and the true in-game size on a sky/ground strip (1× and 2.5×).</p>
+  <div class="palette">
+    <span class="swatch"><i style="background:#B8E4CC"></i>Seafoam #B8E4CC</span>
+    <span class="swatch"><i style="background:#E8C49A"></i>Peach #E8C49A</span>
+    <span class="swatch"><i style="background:#E87BA0"></i>Rose #E87BA0</span>
+    <span class="swatch"><i style="background:#8FBDD4"></i>Ice blue #8FBDD4</span>
+    <span class="swatch"><i style="background:#3A5C5E"></i>Deep teal #3A5C5E</span>
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+
+<script>
+const P = { seafoam:'#B8E4CC', peach:'#E8C49A', rose:'#E87BA0', ice:'#8FBDD4', teal:'#3A5C5E' };
+
+// ── helpers ──────────────────────────────────────────────────
+function hexRgb(h){ return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]; }
+function lerpColor(a, b, t){
+  const A = hexRgb(a), B = hexRgb(b);
+  return `rgb(${Math.round(A[0]+(B[0]-A[0])*t)},${Math.round(A[1]+(B[1]-A[1])*t)},${Math.round(A[2]+(B[2]-A[2])*t)})`;
+}
+
+// Every shell fn draws centered at (0,0), radius R, facing right, time t (s).
+function shellRim(ctx, R){
+  ctx.strokeStyle = P.teal; ctx.lineWidth = Math.max(1, R*0.11);
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke();
+}
+function gem(ctx, R, r, glow){
+  if (glow > 0){ ctx.shadowColor = 'rgba(232,123,160,'+glow+')'; ctx.shadowBlur = R*0.35; }
+  ctx.fillStyle = P.rose;
+  ctx.beginPath(); ctx.arc(-R*0.08, -R*0.08, r, 0, Math.PI*2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ctx.arc(-R*0.08 - r*0.3, -R*0.08 - r*0.35, r*0.28, 0, Math.PI*2); ctx.fill();
+}
+function spiralCreases(ctx, R, alpha){
+  ctx.strokeStyle = 'rgba(58,92,94,' + alpha + ')';
+  ctx.lineWidth = Math.max(0.8, R*0.05);
+  ctx.beginPath(); ctx.arc(-R*0.1, -R*0.1, R*0.6, 0.5, Math.PI*1.8); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-R*0.1, -R*0.1, R*0.32, 0.5, Math.PI*1.5); ctx.stroke();
+}
+
+// ── 1. Banded Spiral (static) ────────────────────────────────
+function drawBanded(ctx, R, t, drift){
+  ctx.fillStyle = P.seafoam;
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fill();
+  const bands = [
+    { r: 0.72, base: P.peach, alt: P.seafoam, a0: 0.35, a1: 5.9, ph: 0.0 },
+    { r: 0.50, base: P.ice,   alt: P.seafoam, a0: 0.65, a1: 5.5, ph: 2.1 },
+    { r: 0.30, base: P.peach, alt: P.ice,     a0: 0.45, a1: 5.1, ph: 4.2 },
+  ];
+  ctx.lineCap = 'round';
+  for (const b of bands){
+    let c = b.base;
+    if (drift){
+      const k = 0.5 + 0.5 * Math.sin(t * (Math.PI*2/7) + b.ph); // 7s period — idle-game slow
+      c = lerpColor(b.base, b.alt, k * 0.65);
+    }
+    ctx.strokeStyle = c; ctx.lineWidth = R*0.17;
+    ctx.beginPath(); ctx.arc(-R*0.08, -R*0.08, R*b.r, b.a0, b.a1); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  spiralCreases(ctx, R, 0.28);
+  shellRim(ctx, R);
+  const pulse = drift ? 1 + 0.14 * Math.sin(t * (Math.PI*2/5)) : 1;
+  gem(ctx, R, R*0.14*pulse, drift ? 0.5 + 0.3*Math.sin(t*(Math.PI*2/5)) : 0);
+}
+
+// ── 2. Abalone Patch (static) ────────────────────────────────
+function abaloneBase(ctx, R, t, driftAmt){
+  ctx.fillStyle = P.seafoam;
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.clip();
+  const patches = [
+    { c: P.peach, ang: 3.7, d: 0.38, r: 0.85, a: 0.60 },
+    { c: P.ice,   ang: 0.4, d: 0.42, r: 0.80, a: 0.55 },
+    { c: P.rose,  ang: 2.0, d: 0.34, r: 0.70, a: 0.45 },
+  ];
+  for (const p of patches){
+    let ang = p.ang + (driftAmt ? Math.sin(t*(Math.PI*2/9) + p.ang) * driftAmt : 0);
+    const px = Math.cos(ang)*R*p.d, py = Math.sin(ang)*R*p.d;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, R*p.r);
+    const rgb = hexRgb(p.c).join(',');
+    g.addColorStop(0, 'rgba('+rgb+','+p.a+')');
+    g.addColorStop(1, 'rgba('+rgb+',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-R, -R, R*2, R*2);
+  }
+  ctx.restore();
+}
+function drawAbalone(ctx, R, t){
+  abaloneBase(ctx, R, t, 0);
+  spiralCreases(ctx, R, 0.35);
+  // top-left nacre highlight
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = R*0.09;
+  ctx.beginPath(); ctx.arc(0, 0, R*0.82, Math.PI*1.05, Math.PI*1.65); ctx.stroke();
+  shellRim(ctx, R);
+}
+
+// ── 3. Rose Gem Core (static) ────────────────────────────────
+function drawRoseCore(ctx, R, t){
+  const g = ctx.createRadialGradient(-R*0.15, -R*0.15, 0, -R*0.15, -R*0.15, R*1.15);
+  g.addColorStop(0, P.rose); g.addColorStop(0.42, P.peach); g.addColorStop(1, P.seafoam);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fill();
+  // archimedean spiral in deep teal
+  ctx.strokeStyle = 'rgba(58,92,94,0.55)'; ctx.lineWidth = Math.max(1, R*0.07);
+  ctx.beginPath();
+  const turns = 3.2 * Math.PI;
+  for (let th = 0; th <= turns; th += 0.08){
+    const rr = R*0.06 + (R*0.86 - R*0.06) * (th / turns);
+    const x = -R*0.15 + Math.cos(th + 0.8) * rr;
+    const y = -R*0.15 + Math.sin(th + 0.8) * rr;
+    th === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  // ice rim glint
+  ctx.strokeStyle = 'rgba(143,189,212,0.6)'; ctx.lineWidth = R*0.1;
+  ctx.beginPath(); ctx.arc(0, 0, R*0.86, -2.6, -0.9); ctx.stroke();
+  shellRim(ctx, R);
+  gem(ctx, R, R*0.13, 0);
+}
+
+// ── 4. Tide Drift (SHIMMER: banded + slow color drift) ───────
+function drawTideDrift(ctx, R, t){ drawBanded(ctx, R, t, true); }
+
+// ── 5. Pearl Sweep (SHIMMER: nacre base + sheen pass) ────────
+function drawPearlSweep(ctx, R, t){
+  abaloneBase(ctx, R, t, 0.35);
+  spiralCreases(ctx, R, 0.30);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.clip();
+  // sheen band sweeps across every 5s, resting between passes
+  const cycle = (t % 5) / 5;
+  const sweep = Math.min(1, cycle / 0.55);            // move during first 55% of cycle
+  const sx = -R*1.6 + sweep * R*3.2;
+  ctx.translate(sx, 0); ctx.rotate(-0.6);
+  const sg = ctx.createLinearGradient(-R*0.45, 0, R*0.45, 0);
+  sg.addColorStop(0, 'rgba(255,255,255,0)');
+  sg.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+  sg.addColorStop(0.6, 'rgba(143,189,212,0.45)');
+  sg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(-R*0.5, -R*2.2, R, R*4.4);
+  ctx.restore();
+  // faint breathing rose bloom
+  const bloom = 0.10 + 0.07 * Math.sin(t * (Math.PI*2/6));
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.clip();
+  const bg = ctx.createRadialGradient(R*0.2, R*0.15, 0, R*0.2, R*0.15, R);
+  bg.addColorStop(0, 'rgba(232,123,160,' + bloom + ')');
+  bg.addColorStop(1, 'rgba(232,123,160,0)');
+  ctx.fillStyle = bg; ctx.fillRect(-R,-R,R*2,R*2);
+  ctx.restore();
+  shellRim(ctx, R);
+  gem(ctx, R, R*0.13, 0.35);
+}
+
+// ── snail context (ported from Snail.render, shell swapped) ──
+function drawSnail(ctx, x, y, t, shellFn, s){
+  ctx.save();
+  ctx.translate(x, y + Math.sin(t*2)*1*s);
+  ctx.scale(s, s);
+  // shell (game draws it first, body overlaps its lower edge)
+  ctx.save(); ctx.translate(0, -6); shellFn(ctx, 10, t); ctx.restore();
+  // body
+  ctx.fillStyle = '#d4b896';
+  ctx.beginPath(); ctx.ellipse(8, 0, 10, 5, 0, 0, Math.PI*2); ctx.fill();
+  // head
+  ctx.fillStyle = '#c4a882';
+  ctx.beginPath(); ctx.arc(16, -2, 4, 0, Math.PI*2); ctx.fill();
+  // eyestalks
+  const w = Math.sin(t*1.5)*1;
+  ctx.strokeStyle = '#b09070'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(15,-4); ctx.lineTo(13+w,-12);
+  ctx.moveTo(18,-4); ctx.lineTo(20+w,-12);
+  ctx.stroke();
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(13+w,-12,1.5,0,Math.PI*2); ctx.arc(20+w,-12,1.5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawStrip(ctx, W, H, t, shellFn){
+  const gY = H * 0.68;
+  const sky = ctx.createLinearGradient(0,0,0,gY);
+  sky.addColorStop(0,'#87CEEB'); sky.addColorStop(1,'#b8e4f9');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,gY);
+  const gr = ctx.createLinearGradient(0,gY,0,H);
+  gr.addColorStop(0,'#8B7355'); gr.addColorStop(1,'#6B4226');
+  ctx.fillStyle = gr; ctx.fillRect(0,gY,W,H-gY);
+  drawSnail(ctx, W*0.22, gY + 12, t, shellFn, 1);
+  drawSnail(ctx, W*0.62, gY + 6, t, shellFn, 2.5);
+}
+
+// ── page assembly ────────────────────────────────────────────
+const VARIANTS = [
+  { name: '1 · Banded Spiral', animated: false, fn: (c,R,t)=>drawBanded(c,R,t,false),
+    desc: 'Closest to the current shell\'s construction — the two spiral arcs become thick opalescent bands (peach / ice) over seafoam, rose gem at the whorl. Conservative, reads instantly as "same snail, fancier shell."' },
+  { name: '2 · Abalone Patch', animated: false, fn: drawAbalone,
+    desc: 'Soft nacre patches — peach, ice, rose blooming into each other over seafoam like the inside of an abalone shell, with the original crease lines kept. The most organic and least graphic of the five.' },
+  { name: '3 · Rose Gem Core', animated: false, fn: drawRoseCore,
+    desc: 'Radial gradient from rose core through peach to seafoam edge, with a true drawn spiral in deep teal and an ice glint on the rim. The most jewel-like; the gem-eye is the focal point.' },
+  { name: '4 · Tide Drift', animated: true, fn: drawTideDrift,
+    desc: 'Variant 1\'s bands, alive: each band slowly drifts peach ↔ seafoam on offset 7-second cycles while the rose gem breathes with a soft glow. Shimmer at idle-game attention levels — visible when watched, calm when not.' },
+  { name: '5 · Pearl Sweep', animated: true, fn: drawPearlSweep,
+    desc: 'Nacre patches that slowly migrate, crossed every 5 seconds by a white/ice sheen band — light moving over mother-of-pearl. The flashiest; the periodic sweep could double as the charge-tick tell for the click-to-charge verb.' },
+];
+
+const grid = document.getElementById('grid');
+const dpr = window.devicePixelRatio || 1;
+const cards = [];
+for (const v of VARIANTS){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <h2>${v.name} <span class="badge ${v.animated?'':'static'}">${v.animated?'shimmer':'static'}</span></h2>
+    <p>${v.desc}</p>
+    <canvas class="zoom" style="width:220px;height:220px"></canvas>
+    <span class="striplabel">In-game size (1×) and 2.5× on game ground:</span>
+    <canvas class="strip" style="width:280px;height:86px"></canvas>`;
+  grid.appendChild(card);
+  const zoom = card.querySelector('.zoom'), strip = card.querySelector('.strip');
+  zoom.width = 220*dpr; zoom.height = 220*dpr;
+  strip.width = 280*dpr; strip.height = 86*dpr;
+  cards.push({ v, zoom: zoom.getContext('2d'), strip: strip.getContext('2d') });
+}
+
+function frame(ms){
+  const t = ms / 1000;
+  for (const c of cards){
+    const zt = c.v.animated ? t : 0;
+    c.zoom.setTransform(dpr,0,0,dpr,0,0);
+    c.zoom.clearRect(0,0,220,220);
+    c.zoom.save(); c.zoom.translate(110,110); c.v.fn(c.zoom, 88, zt); c.zoom.restore();
+    c.strip.setTransform(dpr,0,0,dpr,0,0);
+    c.strip.clearRect(0,0,280,86);
+    drawStrip(c.strip, 280, 86, t, c.v.fn);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

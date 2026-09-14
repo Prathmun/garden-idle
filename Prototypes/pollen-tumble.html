@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pollen Tumble — 3 Prototypes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: linear-gradient(#87CEEB, #b8e4f9 55%, #8B7355 55.2%, #6B4226);
+    background-attachment: fixed;
+    min-height: 100vh;
+    padding: 28px 20px 60px;
+    color: #2c3e40;
+  }
+  header { max-width: 1240px; margin: 0 auto 20px; background: rgba(255,255,255,0.88); border-radius: 14px; padding: 18px 24px; box-shadow: 0 3px 14px rgba(0,0,0,0.15); }
+  h1 { font-size: 22px; color: #3A5C5E; }
+  header p { font-size: 13px; margin-top: 6px; color: #4a5b5d; max-width: 920px; }
+  .grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  .card { background: rgba(255,255,255,0.92); border-radius: 14px; padding: 16px; box-shadow: 0 3px 14px rgba(0,0,0,0.18); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .card h2 { font-size: 15.5px; color: #3A5C5E; align-self: flex-start; }
+  .card p { font-size: 12px; color: #55676a; align-self: flex-start; min-height: 62px; }
+  canvas.zoom { background: radial-gradient(circle at 42% 38%, #f4fbff, #d9edf5); border-radius: 12px; border: 1px solid #cfe2e8; }
+  .controls { display: flex; align-items: center; gap: 10px; font-size: 12px; width: 100%; }
+  .controls input[type=range] { flex: 1; accent-color: #E87BA0; }
+  .controls label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .statebadge { font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; border-radius: 10px; padding: 2px 9px; min-width: 74px; text-align: center; background: #e8eeef; color: #55676a; transition: background 0.3s, color 0.3s; }
+  .statebadge.lots { background: #E8C49A; color: #6B4226; }
+  .statebadge.max { background: #FFD700; color: #6B4226; box-shadow: 0 0 8px rgba(255,215,0,0.8); }
+  .striplabel { font-size: 10.5px; color: #7a8a8c; align-self: flex-start; margin-top: 2px; }
+  canvas.strip { border-radius: 8px; border: 1px solid #cfe2e8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pollen Tumble — 3 Prototypes</h1>
+  <p>The visual tell for the distance-value upgrade: pollen tumbling inside the snail's shell, drawn as a
+     self-contained animation that fits the shell circumference (r=10 in game, shown here at ~8×). Each variant
+     scales with a fill level and has explicit <b>lots</b> (≥65%) and <b>MAX</b> (100%) tells. Drag the slider or
+     leave auto on — fill climbs for 10s, then holds MAX for 3s. The strip below each shows it composited on the
+     snail at true in-game size and 2.5×.</p>
+</header>
+<div class="grid" id="grid"></div>
+
+<script>
+const GOLD = '#FFD700', GOLD_DK = 'rgba(200,160,0,0.6)';
+const P = { seafoam:'#B8E4CC', peach:'#E8C49A', rose:'#E87BA0', ice:'#8FBDD4', teal:'#3A5C5E' };
+
+// deterministic per-grain randomness
+function rnd(i, salt){ const x = Math.sin(i*127.1 + salt*311.7) * 43758.5453; return x - Math.floor(x); }
+
+function grain(ctx, x, y, r, glow){
+  if (glow > 0){ ctx.shadowColor = 'rgba(255,220,50,'+glow+')'; ctx.shadowBlur = r*2.2; }
+  ctx.fillStyle = GOLD;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = GOLD_DK; ctx.lineWidth = r*0.18;
+  ctx.stroke();
+}
+
+// ═══ A · Orbit Swirl ═══════════════════════════════════════════
+// Grains orbit the whorl; more value = more grains, faster. Lots: comet
+// trails. MAX: grains snap into a tight spinning ring + rim pulse.
+function tumbleOrbit(ctx, R, t, fill){
+  if (fill <= 0.001) return;
+  const isMax = fill >= 0.999, lots = fill >= 0.65;
+  const n = Math.round(1 + fill*11);
+  const speed = 0.5 + fill*1.7 + (isMax ? 1.3 : 0);
+  for (let i = 0; i < n; i++){
+    const dir = rnd(i,1) > 0.5 ? 1 : -1;
+    const br = isMax ? R*0.72 : R*(0.22 + 0.58*rnd(i,2));
+    const a = t*speed*(0.7 + 0.6*rnd(i,3))*(isMax ? 1 : dir) + rnd(i,4)*Math.PI*2;
+    const gx = Math.cos(a)*br, gy = Math.sin(a)*br*(isMax ? 1 : 0.85);
+    if (lots){ // comet trails
+      for (let k = 3; k >= 1; k--){
+        const ta = a - (isMax ? 1 : dir)*k*0.14;
+        ctx.fillStyle = 'rgba(255,215,0,' + (0.28 - k*0.07) + ')';
+        ctx.beginPath();
+        ctx.arc(Math.cos(ta)*br, Math.sin(ta)*br*(isMax ? 1 : 0.85), R*0.055, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+    grain(ctx, gx, gy, R*0.07, lots ? 0.5 : 0.25);
+  }
+  if (isMax){
+    ctx.strokeStyle = 'rgba(255,215,0,' + (0.45 + 0.3*Math.sin(t*6)) + ')';
+    ctx.lineWidth = R*0.07;
+    ctx.beginPath(); ctx.arc(0, 0, R*0.9, 0, Math.PI*2); ctx.stroke();
+  }
+}
+
+// ═══ B · Tumble Clump ══════════════════════════════════════════
+// A rock-tumbler load in the shell's belly, growing with value and
+// churning. Lots: grains glint. MAX: clump bounces and sheds sparkle stars.
+function star(ctx, x, y, r, alpha){
+  ctx.fillStyle = 'rgba(255,255,255,' + alpha + ')';
+  ctx.beginPath();
+  for (let k = 0; k < 8; k++){
+    const rr = (k % 2 === 0) ? r : r*0.38;
+    const a = k*Math.PI/4 - Math.PI/2;
+    const px = x + Math.cos(a)*rr, py = y + Math.sin(a)*rr;
+    k === 0 ? ctx.moveTo(px,py) : ctx.lineTo(px,py);
+  }
+  ctx.closePath(); ctx.fill();
+}
+function tumbleClump(ctx, R, t, fill){
+  if (fill <= 0.001) return;
+  const isMax = fill >= 0.999, lots = fill >= 0.65;
+  const clumpR = R*(0.16 + 0.52*fill);
+  const bounce = isMax ? Math.abs(Math.sin(t*5))*R*0.06 : 0;
+  const cx = 0, cy = R*0.42 - clumpR*0.35 - bounce;
+  const rot = t*(1.1 + fill*1.6);
+  // silhouette
+  ctx.fillStyle = 'rgba(217,180,0,0.45)';
+  ctx.beginPath(); ctx.arc(cx, cy, clumpR*1.04, 0, Math.PI*2); ctx.fill();
+  const n = Math.round(7 + fill*28);
+  for (let i = 0; i < n; i++){
+    const gr = clumpR*Math.sqrt(rnd(i,5))*0.92;
+    const ga = rnd(i,6)*Math.PI*2 + rot*(0.6 + 0.5*rnd(i,7));
+    const wob = Math.sin(t*3 + i)*clumpR*0.05;
+    const glint = lots ? Math.max(0, Math.sin(t*4 + i*2.7))*0.7 : 0.15;
+    grain(ctx, cx + Math.cos(ga)*gr + wob, cy + Math.sin(ga)*gr, R*0.075, glint);
+  }
+  if (isMax){
+    const cyc = (t % 0.8) / 0.8;  // a star pops off every 0.8s
+    const sr = R*(0.12 + cyc*0.16);
+    star(ctx, cx + Math.sin(t*1.7)*clumpR*0.5, cy - clumpR - cyc*R*0.35, sr, 1 - cyc);
+  }
+}
+
+// ═══ C · Spiral Charge ═════════════════════════════════════════
+// Value fills the shell's spiral from the whorl outward like a charge
+// meter. Lots: a bright pulse laps the filled track. MAX: whole spiral
+// pulses + rim ticks flash in sequence.
+const SPIRAL_PTS = (() => {
+  const pts = [], turns = 3.4*Math.PI;
+  for (let th = 0; th <= turns; th += 0.06){
+    const r = 0.08 + (0.82 - 0.08)*(th/turns);   // in units of R
+    pts.push([ -0.08 + Math.cos(th + 0.8)*r, -0.08 + Math.sin(th + 0.8)*r ]);
+  }
+  return pts;
+})();
+function tumbleSpiral(ctx, R, t, fill){
+  const isMax = fill >= 0.999, lots = fill >= 0.65;
+  const last = Math.max(1, Math.floor(SPIRAL_PTS.length*fill));
+  // faint empty track
+  ctx.strokeStyle = 'rgba(58,92,94,0.15)'; ctx.lineWidth = R*0.09; ctx.lineCap = 'round';
+  ctx.beginPath();
+  SPIRAL_PTS.forEach(([x,y],i) => i===0 ? ctx.moveTo(x*R,y*R) : ctx.lineTo(x*R,y*R));
+  ctx.stroke();
+  if (fill <= 0.001) { ctx.lineCap = 'butt'; return; }
+  // filled charge
+  const pulse = isMax ? 0.6 + 0.4*Math.sin(t*5) : 0.85;
+  ctx.strokeStyle = 'rgba(255,215,0,' + pulse + ')';
+  ctx.shadowColor = 'rgba(255,220,50,0.5)'; ctx.shadowBlur = R*0.12;
+  ctx.beginPath();
+  for (let i = 0; i < last; i++){
+    const [x,y] = SPIRAL_PTS[i];
+    i === 0 ? ctx.moveTo(x*R,y*R) : ctx.lineTo(x*R,y*R);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  // leader grain at charge boundary
+  const [lx, ly] = SPIRAL_PTS[last-1];
+  grain(ctx, lx*R, ly*R, R*0.09, 0.6);
+  // traveling pulse along the filled track
+  if (lots && !isMax){
+    const pi = Math.floor(((t % 2.2)/2.2) * last);
+    const [px, py] = SPIRAL_PTS[Math.min(pi, last-1)];
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath(); ctx.arc(px*R, py*R, R*0.07, 0, Math.PI*2); ctx.fill();
+  }
+  if (isMax){ // sequential rim ticks
+    for (let k = 0; k < 8; k++){
+      const on = Math.max(0, Math.sin(t*4 - k*0.7));
+      const a = k*Math.PI/4;
+      ctx.strokeStyle = 'rgba(255,215,0,' + on*0.9 + ')';
+      ctx.lineWidth = R*0.07;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a)*R*0.92, Math.sin(a)*R*0.92);
+      ctx.lineTo(Math.cos(a)*R*1.04, Math.sin(a)*R*1.04);
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
+}
+
+// ═══ subdued opalescent shell (backdrop for composition) ═══════
+function shellBackdrop(ctx, R){
+  ctx.fillStyle = P.seafoam;
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(232,196,154,0.55)'; ctx.lineWidth = R*0.15;
+  ctx.beginPath(); ctx.arc(-R*0.08,-R*0.08,R*0.62,0.4,5.7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(143,189,212,0.45)';
+  ctx.beginPath(); ctx.arc(-R*0.08,-R*0.08,R*0.36,0.6,5.2); ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = P.teal; ctx.lineWidth = Math.max(1, R*0.11);
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke();
+}
+
+// ═══ snail composition (ported from Snail.render) ══════════════
+function drawSnail(ctx, x, y, t, tumbleFn, fill, s){
+  ctx.save();
+  ctx.translate(x, y + Math.sin(t*2)*1*s);
+  ctx.scale(s, s);
+  ctx.save();
+  ctx.translate(0, -6);
+  shellBackdrop(ctx, 10);
+  ctx.beginPath(); ctx.arc(0,0,9.3,0,Math.PI*2); ctx.clip();
+  tumbleFn(ctx, 10, t, fill);
+  ctx.restore();
+  // MAX rim ticks live outside the clip — redraw ring glow at max
+  if (fill >= 0.999){
+    ctx.save(); ctx.translate(0,-6);
+    ctx.strokeStyle = 'rgba(255,215,0,' + (0.4 + 0.3*Math.sin(t*6)) + ')';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(0,0,11.4,0,Math.PI*2); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#d4b896';
+  ctx.beginPath(); ctx.ellipse(8, 0, 10, 5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#c4a882';
+  ctx.beginPath(); ctx.arc(16, -2, 4, 0, Math.PI*2); ctx.fill();
+  const w = Math.sin(t*1.5)*1;
+  ctx.strokeStyle = '#b09070'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(15,-4); ctx.lineTo(13+w,-12);
+  ctx.moveTo(18,-4); ctx.lineTo(20+w,-12);
+  ctx.stroke();
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(13+w,-12,1.5,0,Math.PI*2); ctx.arc(20+w,-12,1.5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawStrip(ctx, W, H, t, tumbleFn, fill){
+  const gY = H*0.68;
+  const sky = ctx.createLinearGradient(0,0,0,gY);
+  sky.addColorStop(0,'#87CEEB'); sky.addColorStop(1,'#b8e4f9');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,gY);
+  const gr = ctx.createLinearGradient(0,gY,0,H);
+  gr.addColorStop(0,'#8B7355'); gr.addColorStop(1,'#6B4226');
+  ctx.fillStyle = gr; ctx.fillRect(0,gY,W,H-gY);
+  drawSnail(ctx, W*0.22, gY + 12, t, tumbleFn, fill, 1);
+  drawSnail(ctx, W*0.62, gY + 6, t, tumbleFn, fill, 2.5);
+}
+
+// ═══ page assembly ═════════════════════════════════════════════
+const VARIANTS = [
+  { name: 'A · Orbit Swirl', fn: tumbleOrbit,
+    desc: 'Grains orbit the whorl — more value means more grains moving faster. LOTS: grains grow comet trails. MAX: everything snaps into one tight spinning ring with a pulsing rim — unmistakable "she\'s full" energy even at 1×.' },
+  { name: 'B · Tumble Clump', fn: tumbleClump,
+    desc: 'A rock-tumbler load churning in the shell\'s belly, growing as value accrues. LOTS: grains catch the light and glint. MAX: the clump bounces and sheds little sparkle stars — reads as overflowing rather than spinning.' },
+  { name: 'C · Spiral Charge', fn: tumbleSpiral,
+    desc: 'The shell\'s own spiral becomes the meter: gold charge fills it from the whorl outward, a bright leader grain at the boundary. LOTS: a white pulse laps the filled track. MAX: the whole spiral pulses while rim ticks flash in sequence — the most legible as a literal gauge.' },
+];
+
+const grid = document.getElementById('grid');
+const dpr = window.devicePixelRatio || 1;
+const cards = [];
+for (const v of VARIANTS){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <h2>${v.name}</h2>
+    <p>${v.desc}</p>
+    <canvas class="zoom" style="width:240px;height:240px"></canvas>
+    <div class="controls">
+      <label><input type="checkbox" class="auto" checked> auto</label>
+      <input type="range" class="fill" min="0" max="100" value="35">
+      <span class="statebadge">empty</span>
+    </div>
+    <span class="striplabel">Composited on the snail — in-game size (1×) and 2.5×:</span>
+    <canvas class="strip" style="width:280px;height:86px"></canvas>`;
+  grid.appendChild(card);
+  const zoom = card.querySelector('.zoom'), strip = card.querySelector('.strip');
+  zoom.width = 240*dpr; zoom.height = 240*dpr;
+  strip.width = 280*dpr; strip.height = 86*dpr;
+  const c = {
+    v, zoom: zoom.getContext('2d'), strip: strip.getContext('2d'),
+    slider: card.querySelector('.fill'), auto: card.querySelector('.auto'),
+    badge: card.querySelector('.statebadge'),
+  };
+  c.slider.addEventListener('input', () => { c.auto.checked = false; });
+  cards.push(c);
+}
+
+function frame(ms){
+  const t = ms/1000;
+  for (const c of cards){
+    if (c.auto.checked){
+      const cyc = t % 13;                        // 10s climb, 3s hold at MAX
+      c.slider.value = Math.min(100, Math.round(cyc/10*100));
+    }
+    const fill = c.slider.value/100;
+    const label = fill >= 0.999 ? 'MAX' : fill >= 0.65 ? 'lots' : fill > 0 ? 'carrying' : 'empty';
+    if (c.badge.textContent !== label){
+      c.badge.textContent = label;
+      c.badge.className = 'statebadge' + (label==='MAX' ? ' max' : label==='lots' ? ' lots' : '');
+    }
+    c.zoom.setTransform(dpr,0,0,dpr,0,0);
+    c.zoom.clearRect(0,0,240,240);
+    c.zoom.save();
+    c.zoom.translate(120,120);
+    // faint circumference guide (the shell boundary the animation lives in)
+    c.zoom.strokeStyle = 'rgba(58,92,94,0.25)';
+    c.zoom.setLineDash([6,5]); c.zoom.lineWidth = 1.5;
+    c.zoom.beginPath(); c.zoom.arc(0,0,92,0,Math.PI*2); c.zoom.stroke();
+    c.zoom.setLineDash([]);
+    c.v.fn(c.zoom, 88, t, fill);
+    c.zoom.restore();
+    c.strip.setTransform(dpr,0,0,dpr,0,0);
+    c.strip.clearRect(0,0,280,86);
+    drawStrip(c.strip, 280, 86, t, c.v.fn, fill);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
