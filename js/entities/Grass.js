@@ -2,11 +2,13 @@ import { CONFIG } from '../config.js';
 import { rand, lerp, clamp } from '../utils.js';
 import { state } from '../state.js';
 import { Pollen } from './Pollen.js';
+import { getUpgradeLevel } from '../economy.js';
 
 // ═══════════════════════════════════════════════════════════════
 // ENTITY: GRASS
 // Ambient rescue. Spawns one at a time with a min-radius exclusion.
-// Click a mature tuft to drop a single pollen and remove it.
+// Click a growing tuft to hurry it along (same boost as flowers, Green Thumb
+// included); click a mature tuft to drop a single pollen and remove it.
 // ═══════════════════════════════════════════════════════════════
 export class Grass {
   constructor(x, y) {
@@ -54,16 +56,28 @@ export class Grass {
   }
 
   hitTest(px, py) {
-    if (this.state !== 'mature') return false;
+    if (this.dead) return false;
     const scale = this.depthScale;
     const w = CONFIG.GRASS_HITBOX_W * scale;
-    const h = this.height * scale;
+    // Growing tufts are clickable too; a floor keeps tiny sprouts hittable
+    const h = Math.max(this.height * this.growthProgress, CONFIG.GRASS_MIN_HITBOX_H) * scale;
     return px >= this.x - w / 2 && px <= this.x + w / 2 &&
            py >= this.y - h - 4 && py <= this.y + 4;
   }
 
+  // Same rule as Flower.encourageGrowth: each click takes a share of the time left
+  encourageGrowth() {
+    if (this.state !== 'growing') return false;
+    const boost = CONFIG.CLICK_GROWTH_BOOST + getUpgradeLevel('growth_boost') * 0.08;
+    this.growElapsed += (this.growTime - this.growElapsed) * boost;
+    this.shakeAmount = 2;
+    if (this.growElapsed >= this.growTime) this.state = 'mature';
+    return true;
+  }
+
   click() {
-    if (this.dead || this.state !== 'mature') return false;
+    if (this.dead) return false;
+    if (this.state === 'growing') return this.encourageGrowth();
     const scale = this.depthScale;
     const tipY = this.y - this.height * scale;
     state.entities.pollen.push(new Pollen(this.x, tipY, 'grass', { emit: true }));

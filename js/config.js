@@ -53,6 +53,7 @@ export const CONFIG = {
   GRASS_GROW_TIME: [14000, 20000],
   GRASS_HEIGHT: [16, 26],
   GRASS_HITBOX_W: 18,
+  GRASS_MIN_HITBOX_H: 10,        // growing tufts stay clickable while tiny
   GRASS_X_MARGIN_LEFT: 110,      // clear of the pollen box
   GRASS_X_MARGIN_RIGHT: 20,
 
