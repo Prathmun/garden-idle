@@ -1,0 +1,12 @@
+{
+  "name": "garden-idle",
+  "version": "1.1.1",
+  "private": true,
+  "description": "A cozy browser idle game about a garden, its pollen, and a homesick snail.",
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "scripts": {
+    "start": "python -m http.server 8765",
+    "test": "node --test \"tests/*.test.js\""
+  }
+}
