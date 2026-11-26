@@ -34,6 +34,14 @@ Aphids spawn on variable counter driven by pollen turn ins. First 10-20 are besp
 
 > thinking about meaningful play and the aphids. Doesn't yet come into it, really only one choice with them. Click or don't and you should always click because they kill your stuff
 
+#### Reproduction as mechanic
+
+*Routed 2026-09-25, from Journal 2026-09-24.*
+
+Afids reproduce two ways. Asexual reproduction by females during the summer and during the winter they use sexual reproduction, produce eggs to lie dormant over the winter. The asexual reproduction can lead to exponential growth. They are wingless until they are overcrowded and that they will morph or start generating winged variants to go find a new areas.
+
+I think this speaks to how I want to engage with aphids mechanically in the game. Afids are slow moving, fragile and don't do much damage. But when they take a bite of something, they duplicate themselves. If they reach a certain density then they'll start randomly turning into winged barriers. That'll just jump to somewhere else on the map. If there are no more plants on the map, the aphids will path out of the screen/garden leaving behind one doormant egg per 10 afids or something.
+
 ## Design Work
 
 - Onboarding / teaching sequence (see Discoverability above)

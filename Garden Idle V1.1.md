@@ -7,6 +7,8 @@ Several feature changes and tweeks. Continuing to iterate.
 
 **Status (2026-09-14):** designed, prototyped and built. Code is on the `v1.1` git branch in this folder (the V1.1 code commit; `main` holds the pre-V1.1 baseline). **Next step: playtest** → `Sessions/playtest-4`.
 
+**Status (2026-09-20):** playtested → `Sessions/playtest-4_2026-09-20.md`.
+
 
 
 Yoinked from 2.0 doc
@@ -44,6 +46,7 @@ Oiginally optimal flower placement is clustered by the pollen box. This makes th
 	- "The snail is going to be working in the background like the whole game so he can't be too obtrusive."
 	- Band markers: a subtle tell in the environment "so it's possible to tell where those bumps are by looking." Placeholder flags for now; flavorful versions are in V2+.
 - **Name:** provisionally Bertram. Wendell is in the running; being polled.
+	- **2026-09-24:** player picks the name on purchase — see [[Garden Idle v 1.2]] §Snail naming.
 - **Tooltip (Homesick Heart):**
   > He's never liked leaving home. Every inch past the flowerbeds weighs a little heavier on his shell, and he frets the whole way out. But oh, the way back. The farther he strays from the box, the more he misses it, and the prouder he is of every grain he carries home. The Ladybug Court calls it devotion. He calls it being very, very brave.
 
