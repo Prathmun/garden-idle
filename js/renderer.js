@@ -1,8 +1,9 @@
 import { CONFIG } from './config.js';
 import { state, dirtRocks } from './state.js';
 import { lerp, clamp } from './utils.js';
-import { getUpgradeLevel } from './economy.js';
+import { getUpgradeLevel, formatPollen } from './economy.js';
 import { SNAIL_BAND, SNAIL_BOX_CX } from './entities/Snail.js';
+import { renderEffects } from './effects.js';
 
 // ═══════════════════════════════════════════════════════════════
 // HOMESICKNESS BAND MARKERS — placeholder tell so you can see where the
@@ -73,7 +74,7 @@ function renderPollenBox(ctx) {
   ctx.fillStyle = '#FFE082';
   ctx.font = 'bold 12px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText(state.pollenBank + '', bx + bw / 2, by + bh / 2 + 4);
+  ctx.fillText(formatPollen(state.pollenBank), bx + bw / 2, by + bh / 2 + 4);
 
   ctx.restore();
 }
@@ -123,9 +124,6 @@ export function render(ctx) {
   ctx.lineTo(CONFIG.CANVAS_W, CONFIG.GROUND_Y);
   ctx.stroke();
 
-  // Pollen box
-  renderPollenBox(ctx);
-
   // Snail band markers (behind everything on the ground)
   renderBandMarkers(ctx);
 
@@ -146,6 +144,12 @@ export function render(ctx) {
   for (const entity of allEntities) {
     entity.render(ctx);
   }
+
+  // Pollen box — top layer so the count stays readable when you plant over it
+  renderPollenBox(ctx);
+
+  // Snail turn-in effects play over the box
+  renderEffects(ctx);
 
   // HUD (pollen count shown on box only)
 

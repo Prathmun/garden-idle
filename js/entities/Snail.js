@@ -1,7 +1,8 @@
 import { CONFIG } from '../config.js';
 import { rand, dist, moveToward, findNearest } from '../utils.js';
 import { state } from '../state.js';
-import { addPollen, getUpgradeLevel, getSnailStepValue } from '../economy.js';
+import { addPollen, getUpgradeLevel, getSnailStepValue, roundPollen } from '../economy.js';
+import { spawnTurnInCrit } from '../effects.js';
 
 // ═══════════════════════════════════════════════════════════════
 // HOMESICKNESS — the snail's charge is the farthest he's strayed from the
@@ -12,6 +13,19 @@ import { addPollen, getUpgradeLevel, getSnailStepValue } from '../economy.js';
 export const SNAIL_BOX_CX = CONFIG.BOX_X + CONFIG.BOX_W / 2;
 export const SNAIL_REACH = CONFIG.CANVAS_W - CONFIG.SNAIL_BAND_REACH_MARGIN - SNAIL_BOX_CX;
 export const SNAIL_BAND = SNAIL_REACH / CONFIG.SNAIL_BANDS;
+
+// His house is the pollen box. He waits just beside it when there's nothing to
+// fetch — it's where he feels safe.
+export const SNAIL_HOME_X = CONFIG.BOX_X + CONFIG.BOX_W + CONFIG.SNAIL_HOME_OFFSET;
+export const SNAIL_HOME_Y = CONFIG.GROUND_Y + 20;
+
+// Fetch range: px right of the box centre he'll go for pollen. Starts at
+// SNAIL_START_BANDS bands, +1 band per Homesick Heart level. Once that covers
+// every band the limit is lifted, so the last level reaches the true edge.
+export function snailFetchRange(rangeLevel) {
+  const bands = CONFIG.SNAIL_START_BANDS + rangeLevel;
+  return bands >= CONFIG.SNAIL_BANDS ? Infinity : bands * SNAIL_BAND;
+}
 
 // Upgraded look — opalescent palette. The bright shell is concordant with the charge mechanic.
 const SHELL = { seafoam: '#B8E4CC', peach: '#E8C49A', rose: '#E87BA0', ice: '#8FBDD4', teal: '#3A5C5E' };
@@ -96,7 +110,7 @@ export class Snail {
   constructor(x) {
     this.type = 'snail';
     this.x = x;
-    this.y = CONFIG.GROUND_Y + 20;
+    this.y = SNAIL_HOME_Y;
     this.state = 'idle';
     this.target = null;
     this.carrying = 0;
@@ -126,6 +140,14 @@ export class Snail {
         if (this.idleTimer > 200) {
           this.idleTimer = 0;
           this.findPollen();
+        }
+        // Nothing to do — head back to his house and wait there
+        if (this.state === 'idle' && this.carrying === 0) {
+          const dx = SNAIL_HOME_X - this.x;
+          if (Math.abs(dx) > 2) {
+            this.direction = dx > 0 ? 1 : -1;
+            moveToward(this, SNAIL_HOME_X, SNAIL_HOME_Y, dt, 0.3);
+          }
         }
         break;
 
@@ -160,9 +182,12 @@ export class Snail {
     this.peak = Math.max(this.peak, this.x - SNAIL_BOX_CX);
   }
 
+  fetchRange() { return snailFetchRange(this.rangeLevel()); }
+  inRange(p) { return p.x - SNAIL_BOX_CX < this.fetchRange(); }
+
   findPollen() {
     const target = findNearest(state.entities.pollen, this.x, this.y,
-      CONFIG.SNAIL_DETECT_RANGE, p => p.state === 'grounded');
+      CONFIG.SNAIL_DETECT_RANGE, p => p.state === 'grounded' && this.inRange(p));
     if (!target) {
       // Nothing left to fetch — go home with what he has
       if (this.carrying > 0) this.state = 'carrying';
@@ -202,7 +227,13 @@ export class Snail {
     const carried = state.entities.pollen.filter(p => p.carriedBy === this && !p.dead);
     for (const p of carried) p.dead = true;
     if (carried.length > 0) {
-      addPollen(Math.round(carried.length * this.multiplier()), 'snail');
+      // Pays to one decimal — the bonus always counts. Per-band values are exact
+      // tenths and pack size is whole, so rounding here loses nothing.
+      const mult = this.multiplier();
+      const bands = this.chargeSteps();
+      const amount = roundPollen(carried.length * mult);
+      addPollen(amount, 'snail');
+      if (bands > 0) spawnTurnInCrit(roundPollen(amount - carried.length), mult, bands);
     }
     state.pollenBoxWiggle = 0.3;
     this.carrying = 0;

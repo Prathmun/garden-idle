@@ -8,7 +8,8 @@ import { updateAfidSpawner, updateAmbient, updateGrassSpawner, trySpawnGrass } f
 import { render } from './renderer.js';
 import { updateCrowding } from './spacing.js';
 import { logSnapshot } from './logging.js';
-import { Snail } from './entities/Snail.js';
+import { Snail, SNAIL_HOME_X } from './entities/Snail.js';
+import { updateEffects } from './effects.js';
 import { DungBeetle } from './entities/DungBeetle.js';
 
 // ═══════════════════════════════════════════════════════════════
@@ -72,6 +73,9 @@ function gameLoop(timestamp) {
   // Ambient
   updateAmbient(dt);
 
+  // Snail turn-in effects
+  updateEffects(dt);
+
   // Pollen box wiggle decay
   if (state.pollenBoxWiggle > 0) {
     state.pollenBoxWiggle = Math.max(0, state.pollenBoxWiggle - dt * 2);
@@ -118,7 +122,7 @@ function init() {
 
   // Spawn snail only if upgrade was purchased in a previous save
   if (getUpgradeLevel('snail')) {
-    state.entities.snails.push(new Snail(CONFIG.CANVAS_W / 2));
+    state.entities.snails.push(new Snail(SNAIL_HOME_X));
   }
 
   // Spawn beetle if purchased in a previous save

@@ -41,6 +41,9 @@ export function initShopListeners() {
     if (state.shopRevealed) openShop();
   });
   document.getElementById('shop-sidebar').addEventListener('mouseenter', () => {
+    // Catching it mid-hide slides it back out from wherever it is
+    const sidebar = document.getElementById('shop-sidebar');
+    if (state.shopRevealed && !sidebar.classList.contains('open')) openShop();
     if (shopHideTimer) clearTimeout(shopHideTimer);
   });
   document.getElementById('shop-sidebar').addEventListener('mouseleave', () => {

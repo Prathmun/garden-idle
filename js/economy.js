@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { logEconomy } from './logging.js';
-import { Snail } from './entities/Snail.js';
+import { Snail, SNAIL_HOME_X } from './entities/Snail.js';
 import { DungBeetle } from './entities/DungBeetle.js';
 
 // ═══════════════════════════════════════════════════════════════
@@ -26,16 +26,28 @@ export function getSnailStepValue() {
 let _openShop = null;
 export function setOpenShopCallback(fn) { _openShop = fn; }
 
+// Pollen is kept to one decimal (the snail's distance bonus pays fractions).
+// Round to nearest on every change so float drift never builds up — never floor,
+// since 3 × 1.4 can come out as 4.1999999.
+export function roundPollen(n) { return Math.round(n * 10) / 10; }
+
+// Box display: "47" for whole numbers, "47.6" otherwise
+export function formatPollen(n) {
+  const r = roundPollen(n);
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
 export function addPollen(amount, source) {
-  state.pollenBank += amount;
-  state.totalPollenEarned += amount;
+  amount = roundPollen(amount);
+  state.pollenBank = roundPollen(state.pollenBank + amount);
+  state.totalPollenEarned = roundPollen(state.totalPollenEarned + amount);
   logEconomy('earned', amount, source);
   checkShopReveal();
 }
 
 export function spendPollen(amount, dest) {
   if (state.pollenBank < amount) return false;
-  state.pollenBank -= amount;
+  state.pollenBank = roundPollen(state.pollenBank - amount);
   logEconomy('spent', amount, dest);
   return true;
 }
@@ -90,7 +102,7 @@ export const UPGRADES = [
     desc: 'Auto-collects pollen from the ground',
     baseCost: 20, maxLevel: 1,
     effect: lvl => lvl > 0 ? 'Hired!' : 'Collect pollen automatically',
-    onBuy: () => { state.entities.snails.push(new Snail(CONFIG.CANVAS_W / 2)); },
+    onBuy: () => { state.entities.snails.push(new Snail(SNAIL_HOME_X)); },
   },
   {
     id: 'snail_speed', name: 'Snail Speed',
@@ -105,20 +117,25 @@ export const UPGRADES = [
     effect: lvl => `carries ${CONFIG.SNAIL_CAPACITY + lvl}`,
   },
   {
-    // Range: finite, one band per level. Starts well above pack cost and scales faster —
-    // pack limits charge early, range limits it late.
+    // Range: finite, one band of fetch range per level (he starts with SNAIL_START_BANDS).
+    // The charge caps at the level, so the bonus grows with it. Starts well above pack
+    // cost and scales faster — pack limits charge early, range limits it late.
     id: 'snail_range', name: 'Homesick Heart',
-    desc: 'Pollen is worth more the farther he strays',
+    desc: 'He fetches one band farther, and pollen is worth more the farther he strays',
     flavor: "He's never liked leaving home. Every inch past the flowerbeds weighs a little heavier on his shell, and he frets the whole way out. But oh, the way back. The farther he strays from the box, the more he misses it, and the prouder he is of every grain he carries home. The Ladybug Court calls it devotion. He calls it being very, very brave.",
-    baseCost: 150, costScale: 2.6, maxLevel: CONFIG.SNAIL_BANDS, requires: 'snail',
-    effect: lvl => `${lvl * 20}% of the garden · up to ×${(1 + lvl * getSnailStepValue()).toFixed(1)}`,
+    baseCost: 150, costScale: 2.6, maxLevel: CONFIG.SNAIL_RANGE_LEVELS, requires: 'snail',
+    effect: lvl => `${Math.round(Math.min(CONFIG.SNAIL_BANDS, CONFIG.SNAIL_START_BANDS + lvl) / CONFIG.SNAIL_BANDS * 100)}% of the garden · up to ×${(1 + lvl * getSnailStepValue()).toFixed(1)}`,
   },
   {
-    // Charge value: indefinite, exponential cost
+    // Charge value: indefinite, exponential cost. Each level adds SNAIL_STEP_VALUE_PER_LEVEL
+    // to what every band crossed adds to the multiplier.
     id: 'snail_charge_value', name: 'Homecoming Pride',
-    desc: 'Each band he crosses is worth more',
+    desc: `+${CONFIG.SNAIL_STEP_VALUE_PER_LEVEL}× per band he crosses`,
     baseCost: 60, requires: 'snail_range',
-    effect: lvl => `×${(CONFIG.SNAIL_STEP_VALUE + lvl * CONFIG.SNAIL_STEP_VALUE_PER_LEVEL).toFixed(1)} per band`,
+    effect: lvl => {
+      const step = l => (CONFIG.SNAIL_STEP_VALUE + l * CONFIG.SNAIL_STEP_VALUE_PER_LEVEL).toFixed(1);
+      return `each band +${step(lvl)}× (was +${step(lvl - 1)}×)`;
+    },
   },
   {
     id: 'beetle', name: 'Hire Beetle',

@@ -84,6 +84,9 @@ export const CONFIG = {
   // charge value upgrade raises the payout per band. Whole pack gets the multiplier.
   SNAIL_BANDS: 5,
   SNAIL_BAND_REACH_MARGIN: 40,     // px short of the right edge where the last band line sits
+  SNAIL_START_BANDS: 1,            // fetch range before any Homesick Heart level, in bands from the box
+  SNAIL_RANGE_LEVELS: 4,           // Homesick Heart levels; +1 band of range each, the last one lifts the limit
+  SNAIL_HOME_OFFSET: 18,           // px right of the box where he waits when there's nothing to fetch
   SNAIL_STEP_VALUE: 0.2,           // multiplier per band crossed
   SNAIL_STEP_VALUE_PER_LEVEL: 0.1, // added per charge value upgrade
   SNAIL_CHARGE_SENDS_HOME: false,  // old rule: head home once charge crosses the threshold (kept for reference)
