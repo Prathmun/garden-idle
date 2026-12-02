@@ -6,10 +6,13 @@ config_version=5
 [application]
 
 config/name="Garden Idle"
+config/version="1.1.1"
 config/description="A cozy idle garden. Plant flowers, gather pollen, keep the AFIDs off."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Garden Idle"
 
 [autoload]
 

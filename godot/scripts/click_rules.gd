@@ -38,11 +38,12 @@ static func pick(x: float, y: float) -> Dictionary:
 
 static func handle_click(x: float, y: float) -> Dictionary:
 	var hit := pick(x, y)
+	GameLog.click(x, y, hit.get("kind", "none"))
 	if hit.is_empty():
 		return hit
 	match hit.kind:
 		"afid":
-			hit.entity.take_damage(1 + Economy.level("click_power"))
+			hit.entity.take_damage(1 + Economy.level("click_power"), "click")
 		"petals":
 			hit.entity.drop_petal("clicked")
 		"pollen":
@@ -57,4 +58,5 @@ static func handle_click(x: float, y: float) -> Dictionary:
 			var current: int = GameState.entities.seeds.size() + GameState.live_flower_count()
 			if current < max_plots and Economy.spend_pollen(Config.SEED_COST, "plant-seed"):
 				GameState.entities.seeds.push_back(Seed.new(x, y))
+				GameLog.event("plant", { "x": int(round(x)), "y": int(round(y)), "plots": max_plots, "inUse": current + 1 })
 	return hit

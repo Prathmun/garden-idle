@@ -114,6 +114,7 @@ func bite() -> void:
 	bite_cooldown = Config.AFID_BITE_TIME
 
 	if state == "eating" and target != null:
+		GameLog.event("afid_bite", { "on": target.type, "x": int(round(target.x)), "y": int(round(target.y)), "bite": bites })
 		if target.type == "pollen" and target.state == "grounded":
 			target.dead = true
 			GameLog.economy("eaten", 1, "afid-pollen")
@@ -131,13 +132,14 @@ func bite() -> void:
 		# Target gone — find a new one
 		pick_target()
 
-func take_damage(amount: int) -> void:
+func take_damage(amount: int, by: String = "click") -> void:
 	hp -= amount
 	flash_timer = 0.12
 	if hp <= 0:
 		squished = true
 		squish_time = 0.0
 		GameState.afid_kills += 1
+		GameLog.event("afid_kill", { "by": by, "x": int(round(x)), "y": int(round(y)), "bites": bites })
 
 func hit_test(px: float, py: float) -> bool:
 	return Util.point_in_circle(px, py, x, y, body_w() + 5.0)

@@ -26,7 +26,9 @@ static func update_afid_spawner(dt: float) -> void:
 	GameState.afid_spawn_timer += dt * 1000.0
 	if GameState.afid_spawn_timer >= interval:
 		GameState.afid_spawn_timer -= interval
-		GameState.entities.afids.push_back(Afid.new())
+		var afid := Afid.new()
+		GameState.entities.afids.push_back(afid)
+		GameLog.event("afid_spawn", { "x": int(round(afid.x)), "y": int(round(afid.y)), "hp": afid.hp, "interval": int(interval) })
 
 # ── grass spawner — rejection sampling, min-radius exclusion ───
 static func try_spawn_grass() -> bool:

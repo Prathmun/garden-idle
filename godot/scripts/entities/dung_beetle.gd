@@ -68,7 +68,7 @@ func update(dt: float) -> void:
 				ball = Vector2(x + direction * (12.0 + ball_radius()), y)
 				# Ball-AFID collision
 				if Util.dist(ball.x, ball.y, target.x, target.y) < ball_radius() + Config.AFID_BODY_W:
-					target.take_damage(damage())
+					target.take_damage(damage(), "beetle")
 					hit_cooldown = Config.BEETLE_HIT_COOLDOWN
 					target = null
 					state = "patrolling"

@@ -18,7 +18,6 @@ var afid_spawn_interval := 0.0   # current interval in ms (for display)
 var grass_spawn_timer := 0.0
 var prestige := 0
 var time := 0.0
-var last_snapshot := 0.0
 var last_save := 0.0
 var pollen_box_wiggle := 0.0
 var ambient_clouds: Array = []
@@ -44,7 +43,6 @@ func reset_all() -> void:
 	grass_spawn_timer = 0.0
 	prestige = 0
 	time = 0.0
-	last_snapshot = 0.0
 	last_save = 0.0
 	pollen_box_wiggle = 0.0
 	ambient_clouds = []

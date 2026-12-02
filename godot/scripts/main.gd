@@ -85,6 +85,8 @@ func init_game() -> void:
 	if GameState.entities.grass.is_empty():
 		Spawner.try_spawn_grass()
 
+	GameLog.start_session()
+
 	print("[INIT] ", "Save loaded" if loaded else "Fresh start", " ",
 		JSON.stringify({ "bank": GameState.pollen_bank, "upgrades": GameState.upgrades }))
 
@@ -123,11 +125,8 @@ static func step(dt: float) -> void:
 		GameState.last_save = 0.0
 		SaveGame.write()
 
-	# Logging snapshot
-	GameState.last_snapshot += dt * 1000.0
-	if GameState.last_snapshot >= Config.SNAPSHOT_INTERVAL:
-		GameState.last_snapshot = 0.0
-		GameLog.snapshot()
+	# Playtest log snapshot
+	GameLog.tick(dt)
 
 func _process(delta: float) -> void:
 	if frozen:
@@ -165,6 +164,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		confirm.popup_centered()
 
 func _reset_save() -> void:
+	GameLog.event("save_reset")
 	SaveGame.erase()
 	GameState.reset_all()
 	get_tree().reload_current_scene()
@@ -173,3 +173,4 @@ func _notification(what: int) -> void:
 	# A browser tab just closes; a desktop window can save on the way out
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not frozen:
 		SaveGame.write()
+		GameLog.end_session("closed")

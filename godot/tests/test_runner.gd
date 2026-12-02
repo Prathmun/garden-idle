@@ -3,6 +3,7 @@
 # that every upgrade's cost and shop text match the JS game level by level.
 # Run from the repo root:
 #   godot --headless --path godot res://tests/test_runner.tscn
+# Add `-- --keep-log` to keep the bot's playtest log for a look.
 # Exits 0 when everything passes, 1 otherwise.
 # ═══════════════════════════════════════════════════════════════
 extends Node
@@ -110,6 +111,11 @@ func _run_all() -> void:
 	run("an old v3 save with the beetle flag loads with the beetle hired", t_save_v3)
 	run("saves from an unknown version are refused", t_save_version)
 	run("15 minutes of simple play runs without errors and earns pollen", t_play_smoke)
+	print("playtest log")
+	run("the log records clicks, planting, buys, deposits, AFIDs and snapshots", t_log_events)
+	run("each line is on disk as soon as it's logged", t_log_flushed)
+	run("snapshots come every 15 seconds and give pollen per minute", t_log_snapshots)
+	run("with no session open nothing is written", t_log_closed)
 
 # ── economy ────────────────────────────────────────────────────
 func t_round() -> void:
@@ -432,6 +438,7 @@ func t_save_version() -> void:
 # clicks grass, plants in the sky, and buys the cheapest upgrade it can afford.
 func t_play_smoke() -> void:
 	var step := (load("res://scripts/main.gd") as GDScript)
+	GameLog.start_session(TEST_LOG) # also measures how big a busy log gets
 	reset_state()
 	GameState.shop_revealed = false
 	GameState.pollen_bank = Config.STARTING_POLLEN
@@ -474,3 +481,122 @@ func t_play_smoke() -> void:
 	check(bought >= 5, "bought only %d upgrades" % bought)
 	check(GameState.shop_revealed, "shop never revealed")
 	print("      (bot earned %s pollen and bought %d upgrades)" % [Economy.format_pollen(GameState.total_pollen_earned), bought])
+	GameLog.end_session("test")
+	var bytes := FileAccess.get_file_as_bytes(TEST_LOG).size()
+	var lines := read_log().size()
+	if "--keep-log" in OS.get_cmdline_user_args(): # to look at a busy log by hand
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(TEST_LOG), ProjectSettings.globalize_path("user://bot-playtest.jsonl"))
+		print("      (kept at %s)" % ProjectSettings.globalize_path("user://bot-playtest.jsonl"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_LOG))
+	var per_hour := bytes * 4.0 / 1048576.0
+	print("      (log: %d lines, %.2f MB per hour of play)" % [lines, per_hour])
+	check(per_hour < 4.0, "log too big: %.2f MB/hour" % per_hour)
+	check(lines > 100, "log has only %d lines" % lines)
+
+# ── playtest log ───────────────────────────────────────────────
+const TEST_LOG := "user://test-playtest.jsonl" # never the real logs folder
+
+func read_log() -> Array:
+	var out := []
+	for line in FileAccess.get_file_as_string(TEST_LOG).split("\n", false):
+		out.push_back(JSON.parse_string(line))
+	return out
+
+func events_named(rows: Array, ev: String) -> Array:
+	return rows.filter(func(r): return r is Dictionary and r.get("ev") == ev)
+
+func t_log_events() -> void:
+	reset_state({ "snail": 1, "snail_range": 2 })
+	GameState.pollen_bank = 100.0
+	GameLog.start_session(TEST_LOG)
+	ClickRules.handle_click(500, 100)                       # plants a seed
+	ClickRules.handle_click(900, Config.GROUND_Y + 50.0)    # bare ground
+	Economy.buy(Economy.find_upgrade("click_power"))
+	var s := snail_at()
+	var p := ground_pollen(100)
+	p.state = "carried"
+	p.carried_by = s
+	s.carrying = 1
+	s.peak = 2 * Snail.BAND + 1
+	s.deposit()
+	var afid := Afid.new()
+	GameState.entities.afids.push_back(afid)
+	var biter := Afid.new()
+	var bitten := Flower.new(600, Config.GROUND_Y + 30.0, 4)
+	bitten.state = "mature"
+	GameState.entities.flowers.push_back(bitten)
+	biter.target = bitten
+	biter.state = "eating"
+	biter.bite()
+	afid.take_damage(99, "beetle")
+	GameLog.end_session("test")
+	var rows := read_log()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_LOG))
+	for r in rows:
+		check(r is Dictionary and r.has("t") and r.has("ev"), "bad line %s" % str(r))
+	eq(rows[0].ev, "session_start", "first line")
+	eq(rows[-1].ev, "session_end", "last line")
+	var clicks := events_named(rows, "click")
+	eq(clicks.map(func(c): return c.hit), ["sky", "none"], "click hits")
+	eq(clicks[0].x if clicks.size() else -1, 500, "click x")
+	var plants := events_named(rows, "plant")
+	eq(plants.size(), 1, "plant lines")
+	var buys := events_named(rows, "buy")
+	eq(buys.size(), 1, "buy lines")
+	if buys.size():
+		eq([buys[0].id, int(buys[0].level), int(buys[0].cost)], ["click_power", 1, 25], "buy")
+	var deps := events_named(rows, "deposit")
+	eq(deps.size(), 1, "deposit lines")
+	if deps.size():
+		eq([int(deps[0].pack), deps[0].mult, int(deps[0].bands), deps[0].gain, deps[0].crit], [1, 1.4, 2, 1.4, true], "deposit")
+	var bites := events_named(rows, "afid_bite")
+	eq(bites.map(func(b): return [b.on, int(b.x)]), [["flower", 600]], "bites")
+	var kills := events_named(rows, "afid_kill")
+	eq(kills.map(func(k): return k.by), ["beetle"], "kills")
+	check(events_named(rows, "pollen").size() >= 3, "pollen lines (plant, buy, deposit)")
+	var snaps := events_named(rows, "snapshot")
+	check(snaps.size() >= 2, "a snapshot at start and end")
+	if snaps.size():
+		var last: Dictionary = snaps[-1]
+		for key in ["bank", "totalEarned", "pollenPerMin", "plants", "grass", "snails", "afids", "upgrades"]:
+			check(last.has(key), "snapshot has " + key)
+		check(last.plants.any(func(pl): return pl.kind == "seed"), "the planted seed is in the snapshot")
+		eq(last.upgrades.get("click_power"), 1.0, "upgrade level")
+
+func t_log_flushed() -> void:
+	reset_state()
+	GameLog.start_session(TEST_LOG)
+	GameLog.event("marker", { "n": 7 })
+	# read it back while the session is still open, as after a crash
+	var rows := read_log()
+	GameLog.end_session("test")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_LOG))
+	eq(events_named(rows, "marker").size(), 1, "marker on disk")
+
+func t_log_snapshots() -> void:
+	reset_state()
+	GameState.time = 0.0
+	GameLog.start_session(TEST_LOG) # snapshot at 0
+	for i in 60 * 30: # one minute at 30 fps, earning 1 pollen a second
+		GameState.time += 1.0 / 30.0
+		if i % 30 == 29:
+			Economy.add_pollen(1, "test")
+		GameLog.tick(1.0 / 30.0)
+	var rows := read_log()
+	GameLog.end_session("test")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_LOG))
+	var snaps := events_named(rows, "snapshot")
+	eq(snaps.size(), 5, "snapshots at 0, 15, 30, 45, 60 s")
+	if snaps.size() == 5:
+		eq(snaps[4].totalEarned, 60.0, "earned")
+		check(absf(float(snaps[4].pollenPerMin) - 60.0) < 0.5, "per minute %s" % snaps[4].pollenPerMin)
+
+func t_log_closed() -> void:
+	reset_state()
+	eq(GameLog.is_open(), false, "no session")
+	var heard := []
+	var listen := func(ev, _d): heard.push_back(ev)
+	GameLog.logged.connect(listen)
+	ClickRules.handle_click(900, Config.GROUND_Y + 50.0)
+	GameLog.logged.disconnect(listen)
+	eq(heard, ["click"], "signal still fires")

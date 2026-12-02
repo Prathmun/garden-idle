@@ -123,8 +123,8 @@ const BOX_Y := GROUND_Y + 15.0
 const SHOP_THRESHOLD := 10
 const UPGRADE_COST_SCALE := 1.8
 
-# Logging
-const SNAPSHOT_INTERVAL := 5000.0
+# Logging (the playtest log file; see game_log.gd)
+const LOG_SNAPSHOT_INTERVAL := 15000.0 # ms between snapshots
 
 # Save
 const SAVE_INTERVAL := 10000.0

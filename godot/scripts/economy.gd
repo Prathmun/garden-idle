@@ -193,6 +193,7 @@ static func buy(upg: Dictionary) -> bool:
 	if not spend_pollen(cost, upg.id):
 		return false
 	GameState.upgrades[upg.id] = lvl + 1
+	GameLog.event("buy", { "id": upg.id, "level": lvl + 1, "cost": cost, "bank": GameState.pollen_bank })
 	if upg.has("onBuy"):
 		upg.onBuy.call()
 	return true
@@ -231,3 +232,4 @@ static func do_prestige() -> void:
 	GameState.grass_spawn_timer = Config.GRASS_SPAWN_INTERVAL
 	GameState.reset_entities()
 	GameLog.economy("prestige", GameState.prestige, "ascend")
+	GameLog.event("prestige", { "level": GameState.prestige })

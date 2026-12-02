@@ -164,8 +164,11 @@ func deposit() -> void:
 		var bands := charge_steps()
 		var amount := Economy.round_pollen(carried.size() * mult)
 		Economy.add_pollen(amount, "snail")
+		var crit = null
 		if bands > 0:
-			Effects.spawn_turn_in_crit(Economy.round_pollen(amount - carried.size()), mult, bands)
+			crit = Effects.spawn_turn_in_crit(Economy.round_pollen(amount - carried.size()), mult, bands)
+		GameLog.event("deposit", { "pack": carried.size(), "mult": mult, "bands": bands,
+			"gain": amount, "crit": crit != null, "peak": int(round(peak)) })
 	GameState.pollen_box_wiggle = 0.3
 	carrying = 0
 	peak = 0.0 # charge resets on deposit
