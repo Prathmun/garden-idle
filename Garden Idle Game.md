@@ -59,6 +59,8 @@ Player controls the pace. Threat escalates through purchases, not passively.
 
 Prestige changes the rules, not just the numbers. Each prestige tier introduces a new terrain with different rules — mechanics that worked before don't work the same way. Sometimes a new helper bug arrives as an additional interactive system.
 
+*Superseded Dec 2026: see Intents, Currencies and Prestige in [[Design Philosophy]]. New rules still come mostly from prestige, now through the favor tree, with multipliers there as support.*
+
 Linear progression first. Branching (player chooses terrain) only if the quantity of prestige types warrants it.
 
 ### First Prestige (V1, implemented)

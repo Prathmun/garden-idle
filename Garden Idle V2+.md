@@ -118,3 +118,5 @@ I think this speaks to how I want to engage with aphids mechanically in the game
 
 V1 prestige is purely vertical — each subsequent prestige adds +2% to seed chance and costs `base × n²`. V2 should explore *horizontal* prestige: branching terrain choices, different second-order mechanics per tier, snail/beetle interactions under changed ground rules. The V1 design doc names the principle ("prestige changes the rules, not just the numbers") but V1 only delivers the vertical case. Branching belongs in V2.
 
+Dec 2026: the principle is now reworded in [[Design Philosophy]] (Intents, Currencies and Prestige): game changers first, multipliers as support, both in the favor tree.
+
