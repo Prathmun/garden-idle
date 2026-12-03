@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A desktop version is on the way.** The game has been rebuilt in Godot, in the `godot` folder, so it can be shared as a program you download. It plays the same as the browser version. Saves from the browser don't carry over, and the desktop version also saves when you close the window. It writes a playtest log for each session, ready to attach to an email.
 - **Grass grows faster when you click it.** Each click on a growing tuft takes 15% off its remaining time, and Green Thumb now helps grass too.
 
 ## 1.1.1 — 2026-11-26

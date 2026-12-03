@@ -19,6 +19,7 @@ A browser idle game in plain JavaScript (ES modules) and canvas, with no build s
 - `js/effects.js`: short visual effects (the snail turn-in crit).
 - `js/entities/`: one class per thing on the field, each with `update(dt)` and `render(ctx)`.
 - `js/main.js`, `js/shop.js`, `index.html`: game loop, shop UI, page and CSS.
+- `godot/`: the Godot 4 port of the same game (a desktop build to share as a download). It mirrors the JS file by file; a rule changed in one should change in the other. See `godot/README.md`.
 
 ## Rules
 
