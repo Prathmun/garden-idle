@@ -6,6 +6,7 @@
 extends Node
 
 signal shop_reveal
+signal run_ended
 
 var entities := {}
 var pollen_bank := Config.STARTING_POLLEN
@@ -22,6 +23,15 @@ var last_save := 0.0
 var pollen_box_wiggle := 0.0
 var ambient_clouds: Array = []
 var debug_mode := false
+
+# The run (v1.2): it ends when total_pollen_earned reaches Config.RUN_GOAL
+var run_time := 0.0      # s of play this run, saved, so it adds up across sessions
+var run_over := false    # the garden has stopped and the end card is up
+
+# Chain lightning charge: seconds since it last fired (ready at the cooldown).
+# Not saved; it starts charged.
+var chain_charge := 999.0
+var mouse_pos := Vector2(-100, -100) # for the chain cursor aura
 
 # Dirt texture (generated once, stable across frames)
 var dirt_rocks: Array = []
@@ -47,6 +57,10 @@ func reset_all() -> void:
 	pollen_box_wiggle = 0.0
 	ambient_clouds = []
 	Effects.list = []
+	run_time = 0.0
+	run_over = false
+	chain_charge = 999.0
+	Chain.reset()
 
 func reset_entities() -> void:
 	entities = { "seeds": [], "flowers": [], "pollen": [], "afids": [], "snails": [],
@@ -86,3 +100,15 @@ func grounded_pollen_count() -> int:
 		if p.state == "grounded":
 			n += 1
 	return n
+
+# Stops the garden at the goal. The end card reads run_time and total_pollen_earned.
+func end_run() -> void:
+	if run_over:
+		return
+	run_over = true
+	GameLog.event("run_end", { "runTime": snappedf(run_time, 0.1), "earned": total_pollen_earned,
+		"bank": pollen_bank, "afidKills": afid_kills, "upgrades": upgrades.duplicate() })
+	run_ended.emit() # main saves and shows the end card
+
+func chain_ready() -> bool:
+	return Economy.level("chain_lightning") > 0 and chain_charge >= Economy.chain_cooldown()

@@ -1,4 +1,7 @@
 # ═══════════════════════════════════════════════════════════════
+# SHORT EFFECTS — the snail turn-in crit, and (v1.2) the chain lightning
+# bolt and pop. Not saved: effects are purely visual.
+#
 # SNAIL TURN-IN CRIT — when a deposit carries a distance bonus, a brief burst
 # of shell-coloured sparks at the box and a floating "+gain ×mult". Grows with
 # the bands crossed that trip. He works in the background all game, so it stays
@@ -40,6 +43,63 @@ static func spawn_turn_in_crit(gain: float, mult: float, bands: int):
 	list.push_back(fx)
 	return fx
 
+# ── chain lightning (v1.2) ─────────────────────────────────────
+const BOLT_CORE := Color(1, 1, 1)
+const BOLT_EDGE := Color("#9B6BFF")   # violet
+const BOLT_TIME := 0.22
+const POP_TIME := 0.28
+
+# A jagged line between two points: kinks every ~9 px, pinned at both ends
+static func jagged(a: Vector2, b: Vector2, amp: float = 7.0) -> PackedVector2Array:
+	var pts := PackedVector2Array([a])
+	var d := a.distance_to(b)
+	var n := maxi(2, int(d / 9.0))
+	var normal := (b - a).orthogonal().normalized() if d > 0.0 else Vector2.ZERO
+	for i in range(1, n):
+		var t := float(i) / n
+		var taper := sin(t * PI) # calmer near the ends
+		pts.push_back(a.lerp(b, t) + normal * Util.rand(-amp, amp) * taper)
+	pts.push_back(b)
+	return pts
+
+static func spawn_bolt(a: Vector2, b: Vector2) -> void:
+	list.push_back({ "kind": "bolt", "t": 0.0, "duration": BOLT_TIME, "a": a, "b": b,
+		"pts": jagged(a, b), "branch": jagged(a.lerp(b, 0.5), a.lerp(b, 0.5) + (b - a).rotated(0.6) * 0.3, 4.0) })
+
+static func spawn_pop(x: float, y: float) -> void:
+	var sparks: Array = []
+	for i in 5:
+		var ang := TAU * (i + Util.rand(0.1, 0.9)) / 5.0
+		sparks.push_back(Vector2(cos(ang), sin(ang)) * Util.rand(40, 70))
+	list.push_back({ "kind": "pop", "t": 0.0, "duration": POP_TIME, "x": x, "y": y, "sparks": sparks })
+
+static func _render_bolt(pen: Pen, fx: Dictionary) -> void:
+	var p: float = fx.t / fx.duration
+	# Re-kink once halfway so it flickers rather than sitting still
+	if p > 0.45 and not fx.has("rekinked"):
+		fx.rekinked = true
+		fx.pts = jagged(fx.a, fx.b)
+	var a := 1.0 - p * p
+	var edge := BOLT_EDGE
+	edge.a = 0.55 * a
+	var core := BOLT_CORE
+	core.a = a
+	pen.polyline(fx.pts, edge, 5.0, true)
+	pen.polyline(fx.branch, edge, 3.0, true)
+	pen.polyline(fx.pts, core, 1.6, true)
+	pen.polyline(fx.branch, core, 1.0, true)
+
+static func _render_pop(pen: Pen, fx: Dictionary) -> void:
+	var p: float = fx.t / fx.duration
+	var ring := BOLT_EDGE
+	ring.a = 0.8 * (1.0 - p)
+	pen.stroke_circle(fx.x, fx.y, 4.0 + 12.0 * p, ring, 1.5)
+	if p < 0.35:
+		pen.fill_circle(fx.x, fx.y, 7.0 * (1.0 - p / 0.35), Color(1, 1, 1, 0.9))
+	for v in fx.sparks:
+		var s: Vector2 = Vector2(fx.x, fx.y) + v * fx.t
+		pen.fill_circle(s.x, s.y, 1.4, Color(1, 1, 1, 1.0 - p))
+
 static func update(dt: float) -> void:
 	for fx in list:
 		fx.t += dt
@@ -47,6 +107,12 @@ static func update(dt: float) -> void:
 
 static func render(pen: Pen) -> void:
 	for fx in list:
+		if fx.kind == "bolt":
+			_render_bolt(pen, fx)
+			continue
+		if fx.kind == "pop":
+			_render_pop(pen, fx)
+			continue
 		var p: float = fx.t / fx.duration
 		pen.save()
 

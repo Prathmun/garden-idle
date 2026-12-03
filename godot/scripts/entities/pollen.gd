@@ -10,6 +10,7 @@ var type := "pollen"
 var x: float
 var y: float
 var source: String
+var blue := false # from a blue petal: worth Economy.blue_pollen_value() (v1.2)
 var fall_speed := Util.rand_range(Config.POLLEN_FALL_SPEED)
 var drift_x := Util.rand_range(Config.POLLEN_DRIFT)
 var drift_phase := Util.rand(0, TAU)
@@ -93,7 +94,10 @@ func update(dt: float) -> void:
 			if d < 5.0:
 				dead = true
 				if collect_target.type == "box":
-					Economy.add_pollen(1, "collected")
+					if blue:
+						Economy.add_pollen(Economy.blue_pollen_value(), "collected-blue")
+					else:
+						Economy.add_pollen(1, "collected")
 					GameState.pollen_box_wiggle = 0.3
 			else:
 				var step := collect_speed * dt
@@ -117,10 +121,16 @@ func collect(target: Dictionary) -> bool:
 		return true
 	return false
 
+func value() -> int:
+	return Economy.blue_pollen_value() if blue else 1
+
 func render(pen: Pen) -> void:
 	if state == "carried":
 		return # shown as the snail's pollen tower
 	var r := Config.POLLEN_RADIUS
+	if blue:
+		_render_blue(pen, r)
+		return
 	if Config.POLLEN_GLOW:
 		pen.glow(x, y, r, 6.0, Color(1.0, 220 / 255.0, 50 / 255.0, glow))
 	# White flash on collection click
@@ -128,3 +138,15 @@ func render(pen: Pen) -> void:
 		pen.fill_circle(x, y, r + 3.0, Color(1, 1, 1, clampf(flash_timer / 0.1, 0.0, 1.0)))
 	pen.fill_circle(x, y, r, FILL)
 	pen.stroke_circle(x, y, r, Util.rgb(200, 160, 0, 0.5), 0.5)
+
+# Blue pollen: cyan, with a slower, wider glow that breathes (v1.2)
+func _render_blue(pen: Pen, r: float) -> void:
+	var pulse := 0.5 + 0.5 * sin(GameState.time * 1.6 + drift_phase)
+	var g: Array = Config.BLUE_GLOW_RGB
+	var gr := r * (1.4 + 0.4 * pulse)
+	pen.glow(x, y, gr, gr * 2.0, Util.rgb(g[0], g[1], g[2], 0.55 + 0.4 * pulse))
+	if flash_timer > 0.0:
+		pen.fill_circle(x, y, r + 3.0, Color(1, 1, 1, clampf(flash_timer / 0.1, 0.0, 1.0)))
+	pen.fill_circle(x, y, r, Config.BLUE_COLOR)
+	pen.fill_circle(x - r * 0.3, y - r * 0.3, r * 0.35, Color(1, 1, 1, 0.55))
+	pen.stroke_circle(x, y, r, Util.rgb(30, 140, 160, 0.6), 0.5)

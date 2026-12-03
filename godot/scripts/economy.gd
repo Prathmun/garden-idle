@@ -16,6 +16,57 @@ static func get_effective(base: float, upgrade_id: String, per_level: float) -> 
 static func snail_step_value() -> float:
 	return get_effective(Config.SNAIL_STEP_VALUE, "snail_charge_value", Config.SNAIL_STEP_VALUE_PER_LEVEL)
 
+# Share of a flower's remaining growing (or maturing) time one click skips
+static func click_growth_boost() -> float:
+	return Config.CLICK_GROWTH_BOOST + level("growth_boost") * 0.08
+
+# Petal range for a Petal Count level: 3–5 at level 0, +1 per level
+static func petal_range(lvl: int) -> Array:
+	return [Config.STARTING_PETALS[0] + lvl, Config.STARTING_PETALS[1] + lvl]
+
+# ── blue petals (v1.2) ─────────────────────────────────────────
+# Chance each petal is blue at a Blue Petals level: 0 before unlock, then 2, 6, 10 … 26%
+static func blue_chance_at(lvl: int) -> float:
+	if lvl <= 0:
+		return 0.0
+	return Config.BLUE_CHANCE_START + (mini(lvl, Config.BLUE_PETAL_LEVELS) - 1) * Config.BLUE_CHANCE_PER_LEVEL
+
+static func blue_chance() -> float:
+	return blue_chance_at(level("blue_petals"))
+
+# Blue pollen value after `lvl` Blue Pollen Value levels: each level adds
+# 1 + 20% of the current value, rounded down. 2, 3, 4, 5, 7, 9, 11, 14, 17 …
+static func blue_value_at(lvl: int) -> int:
+	var v := Config.BLUE_POLLEN_VALUE
+	for i in lvl:
+		v += 1 + int(floor(v * 0.2))
+	return v
+
+static func blue_pollen_value() -> int:
+	return blue_value_at(level("blue_value"))
+
+# Cost of the next Blue Pollen Value level when `lvl` are owned: 150, then
+# last + 100 + 20% of last, rounded. 150, 280, 436, 623, 848 …
+static func blue_value_cost(lvl: int) -> int:
+	var c := float(Config.BLUE_VALUE_FIRST_COST)
+	for i in lvl:
+		c = Util.js_round(c + 100.0 + c * 0.2)
+	return int(c)
+
+# ── chain lightning (v1.2) ─────────────────────────────────────
+static func chain_cooldown_at(lvl: int) -> float:
+	return Config.CHAIN_COOLDOWN - mini(lvl, Config.CHAIN_COOLDOWN_LEVELS)
+
+static func chain_cooldown() -> float:
+	return chain_cooldown_at(level("chain_cooldown"))
+
+# How many grains a charged click hops to, past the one clicked
+static func chain_targets_at(lvl: int) -> int:
+	return Config.CHAIN_BASE_TARGETS + lvl
+
+static func chain_targets() -> int:
+	return chain_targets_at(level("chain_reach"))
+
 # ── pollen ─────────────────────────────────────────────────────
 # Round to nearest tenth on every change so float drift never builds up —
 # never floor, since 3 × 1.4 can come out as 4.1999999.
@@ -35,6 +86,8 @@ static func add_pollen(amount: float, source: String) -> void:
 	GameState.total_pollen_earned = round_pollen(GameState.total_pollen_earned + amount)
 	GameLog.economy("earned", amount, source)
 	_check_shop_reveal()
+	if not GameState.run_over and GameState.total_pollen_earned >= Config.RUN_GOAL:
+		GameState.end_run()
 
 static func spend_pollen(amount: float, dest: String) -> bool:
 	if GameState.pollen_bank < amount:
@@ -78,7 +131,8 @@ static func _define_upgrades() -> Array:
 			"id": "petal_count", "name": "Petal Count",
 			"desc": "+1 starting petal per flower (AFIDs grow stronger)",
 			"baseCost": 15,
-			"effect": func(lvl: int) -> String: return "%d–%d petals" % [1 + mini(lvl, 3) + Config.STARTING_PETALS[0], 3 + mini(lvl, 3) + Config.STARTING_PETALS[0]],
+			# Shows the range the next level gives, and the range now
+			"effect": func(lvl: int) -> String: return "%d–%d petals (now %d–%d)" % (petal_range(lvl) + petal_range(lvl - 1)),
 		},
 		{
 			"id": "click_power", "name": "Click Power",
@@ -105,9 +159,40 @@ static func _define_upgrades() -> Array:
 			"effect": func(lvl: int) -> String: return "−%d%% crowding" % int(Util.js_round(lvl * Config.SPACING_UPGRADE_PER_LEVEL * 100.0)),
 		},
 		{
+			"id": "blue_petals", "name": "Blue Petals",
+			"desc": "Some petals bloom blue, and their pollen is worth more",
+			"baseCost": 30, "maxLevel": Config.BLUE_PETAL_LEVELS,
+			"effect": func(lvl: int) -> String: return "%d%% of petals blue" % int(Util.js_round(blue_chance_at(lvl) * 100.0)),
+		},
+		{
+			"id": "blue_value", "name": "Blue Pollen Value",
+			"desc": "Blue pollen is worth more",
+			"baseCost": Config.BLUE_VALUE_FIRST_COST, "requires": "blue_petals",
+			"costFn": func(lvl: int) -> int: return blue_value_cost(lvl),
+			"effect": func(lvl: int) -> String: return "worth %d (now %d)" % [blue_value_at(lvl), blue_value_at(lvl - 1)],
+		},
+		{
+			"id": "chain_lightning", "name": "Chain Lightning",
+			"desc": "When charged, a click on pollen arcs to pollen nearby",
+			"baseCost": 30, "maxLevel": 1,
+			"effect": func(lvl: int) -> String: return "Charged!" if lvl > 0 else "Unlock",
+		},
+		{
+			"id": "chain_reach", "name": "Chain Reach",
+			"desc": "+1 pollen per chain",
+			"baseCost": 50, "requires": "chain_lightning",
+			"effect": func(lvl: int) -> String: return "hops to %d" % chain_targets_at(lvl),
+		},
+		{
+			"id": "chain_cooldown", "name": "Quick Charge",
+			"desc": "Chain Lightning recharges 1 s faster",
+			"baseCost": 100, "linearCost": true, "maxLevel": Config.CHAIN_COOLDOWN_LEVELS, "requires": "chain_lightning",
+			"effect": func(lvl: int) -> String: return "%d s recharge" % int(chain_cooldown_at(lvl)),
+		},
+		{
 			"id": "snail", "name": "Hire Snail",
 			"desc": "Auto-collects pollen from the ground",
-			"baseCost": 20, "maxLevel": 1,
+			"baseCost": 20, "maxLevel": 1, "hidden": true, # v1.2: the first run is hands only; he comes back later
 			"effect": func(lvl: int) -> String: return "Hired!" if lvl > 0 else "Collect pollen automatically",
 			"onBuy": func() -> void: GameState.entities.snails.push_back(Snail.new(Snail.HOME_X)),
 		},
@@ -146,7 +231,7 @@ static func _define_upgrades() -> Array:
 		{
 			"id": "beetle", "name": "Hire Beetle",
 			"desc": "A dung beetle that hunts AFIDs",
-			"baseCost": 35, "maxLevel": 1,
+			"baseCost": 35, "maxLevel": 1, "hidden": true, # v1.2: the first run is hands only
 			"effect": func(lvl: int) -> String: return "Hired!" if lvl > 0 else "Auto-damages AFIDs",
 			"onBuy": func() -> void: _hire_beetle(),
 		},
@@ -172,6 +257,8 @@ static func _hire_beetle() -> void:
 static func upgrade_cost(upg: Dictionary) -> int:
 	var lvl := level(upg.id)
 	var base := float(upg.baseCost)
+	if upg.has("costFn"):
+		return upg.costFn.call(lvl)
 	if upg.get("linearCost", false):
 		return int(base * (lvl + 1))
 	if upg.get("logCost", false):
@@ -186,6 +273,8 @@ static func upgrade_desc_line(upg: Dictionary) -> String:
 
 # Buys one level if affordable. Returns true on purchase.
 static func buy(upg: Dictionary) -> bool:
+	if GameState.run_over:
+		return false
 	var lvl := level(upg.id)
 	if upg.has("maxLevel") and lvl >= upg.maxLevel:
 		return false
@@ -200,6 +289,8 @@ static func buy(upg: Dictionary) -> bool:
 
 # ═══════════════════════════════════════════════════════════════
 # PRESTIGE
+# v1.2: the shop no longer offers it (the run ends at RUN_GOAL instead).
+# The rules stay for a later version.
 # Cost: PRESTIGE_COST_BASE * (n+1)^2 where n = current prestige count.
 # Effect: wipe garden + upgrades + pollen; increment prestige counter.
 # First prestige unlocks seed-drop-on-flower-death and shifts flower

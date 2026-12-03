@@ -232,16 +232,8 @@ func _style_row(row: PanelContainer) -> void:
 func _on_row_input(id: String, ev: InputEvent) -> void:
 	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
 		return
-	if id == "prestige":
-		var cost := Economy.prestige_cost()
-		if GameState.pollen_bank < cost:
-			return
-		if not Economy.spend_pollen(cost, "prestige"):
-			return
-		Economy.do_prestige()
-	else:
-		if not Economy.buy(Economy.find_upgrade(id)):
-			return
+	if not Economy.buy(Economy.find_upgrade(id)):
+		return
 	render_upgrade_list()
 	SaveGame.write()
 
@@ -249,6 +241,9 @@ func _on_row_input(id: String, ev: InputEvent) -> void:
 static func list_entries() -> Array:
 	var out: Array = []
 	for upg in Economy.upgrades():
+		# Kept in the code but not offered this version (v1.2: the snail and beetle)
+		if upg.get("hidden", false):
+			continue
 		# Hide if it requires another upgrade that hasn't been bought
 		if upg.has("requires") and not Economy.level(upg.requires):
 			continue
@@ -261,15 +256,8 @@ static func list_entries() -> Array:
 		if upg.get("maxLevel", 0) != 1:
 			title += " (Lv.%d%s)" % [lvl, ("/%d" % upg.maxLevel) if upg.has("maxLevel") else ""]
 		out.push_back([upg.id, title, Economy.upgrade_desc_line(upg), upg.get("flavor", ""),
-			"Cost: %d pollen" % cost, GameState.pollen_bank >= cost])
-	# Prestige — rendered separately: its cost comes from the prestige count and
-	# buying it wipes the upgrades entirely.
-	if Economy.is_prestige_visible():
-		var cost := Economy.prestige_cost()
-		var next_tier: int = GameState.prestige + 1
-		out.push_back(["prestige", "Prestige (→ Tier %d)" % next_tier,
-			"Reset the garden. " + ("Flowers begin to seed themselves on death." if next_tier == 1 else "Seed drop chance grows."),
-			"", "Cost: %d pollen" % cost, GameState.pollen_bank >= cost])
+			"Cost: %d pollen" % cost, GameState.pollen_bank >= cost and not GameState.run_over])
+	# v1.2: no prestige row. The run ends at Config.RUN_GOAL instead.
 	return out
 
 func render_upgrade_list() -> void:
@@ -343,11 +331,11 @@ func _process(delta: float) -> void:
 	var in_view := Rect2(Vector2.ZERO, Vector2(Config.CANVAS_W, Config.CANVAS_H)).has_point(m)
 	var over_sidebar := in_view and sidebar.get_global_rect().has_point(m)
 	var over_tab := in_view and tab.visible and tab.get_global_rect().has_point(m)
-	if over_tab and not _over_tab and GameState.shop_revealed:
+	if over_tab and not _over_tab and GameState.shop_revealed and not GameState.run_over:
 		open_shop()
 	if over_sidebar and not _over_sidebar:
 		# Catching it mid-hide slides it back out from wherever it is
-		if GameState.shop_revealed and not is_open:
+		if GameState.shop_revealed and not is_open and not GameState.run_over:
 			open_shop()
 		hide_timer = -1.0
 	if not over_sidebar and _over_sidebar:

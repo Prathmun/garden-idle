@@ -9,6 +9,7 @@ var x: float
 var y: float # base of stem (on ground)
 var petals: int
 var max_petals: int
+var petal_blue: Array = [] # one flag per petal slot, rolled at sprouting (v1.2)
 
 # Parameterized appearance
 var stem_height := Util.rand_range(Config.FLOWER_STEM_HEIGHT)
@@ -62,6 +63,9 @@ func _init(px: float, py: float, petal_count: int) -> void:
 	y = py
 	petals = petal_count
 	max_petals = petal_count
+	var chance := Economy.blue_chance()
+	for i in petal_count:
+		petal_blue.push_back(chance > 0.0 and randf() < chance)
 	var leaf_count := int(floor(Util.rand(1, 3)))
 	for i in leaf_count:
 		leaf_positions.push_back({
@@ -164,15 +168,27 @@ func _start_dying() -> void:
 	death_elapsed = 0.0
 	death_phase = "pulse"
 
+func is_blue(i: int) -> bool:
+	return i >= 0 and i < petal_blue.size() and petal_blue[i]
+
+func blue_petal_count() -> int:
+	var n := 0
+	for i in petals:
+		if is_blue(i):
+			n += 1
+	return n
+
 func drop_petal(cause: String) -> void:
 	if petals <= 0:
 		return
 	petals -= 1
-	# Spawn pollen from this flower's head
+	# Spawn pollen from this flower's head; a blue petal drops blue pollen
 	var angle := (TAU / (petals + 1)) * petals
 	var px := head_x() + cos(angle) * petal_length * 0.5
 	var py := head_y() + sin(angle) * petal_length * 0.5
-	GameState.entities.pollen.push_back(Pollen.new(px, py, cause))
+	var grain := Pollen.new(px, py, cause)
+	grain.blue = is_blue(petals)
+	GameState.entities.pollen.push_back(grain)
 	if petals <= 0:
 		roll_seed_drop(cause)
 		_start_dying()
@@ -216,12 +232,14 @@ func spawn_debris() -> void:
 	# Center
 	GameState.entities.debris.push_back(Debris.new(hx, hy, "center", s))
 
+# A click skips a share of the time left. While maturing (v1.2), the same
+# share comes off the maturing time.
 func encourage_growth() -> void:
-	if state != "growing":
-		return
-	var boost := Config.CLICK_GROWTH_BOOST + Economy.level("growth_boost") * 0.08
-	var remaining := growth_time - growth_elapsed
-	growth_elapsed += remaining * boost
+	var boost := Economy.click_growth_boost()
+	if state == "growing":
+		growth_elapsed += (growth_time - growth_elapsed) * boost
+	elif state == "maturing":
+		maturity_elapsed += (maturity_duration - maturity_elapsed) * boost
 
 func hit_test_head(px: float, py: float) -> bool:
 	var r := (head_radius + petal_length) * depth_scale()
@@ -312,6 +330,9 @@ func render(pen: Pen) -> void:
 
 		# Petals — crowded plants lose saturation and a little lightness
 		var petal_fill := Util.hsl(hue, sat * (1.0 - 0.85 * dr), lit - 14.0 * dr) if dr > 0.0 else Util.hsl(hue, sat, lit)
+		# Blue petals: cyan, dulled the same way, with a slow glow (v1.2)
+		var blue_fill := Config.BLUE_COLOR.lerp(Color(0.55, 0.62, 0.6), 0.6 * dr)
+		var blue_pulse := 0.5 + 0.5 * sin(GameState.time * 1.6 + x * 0.05)
 		var petals_to_draw := 0
 		if state == "maturing":
 			petals_to_draw = maturity_petals_revealed + 1
@@ -331,8 +352,16 @@ func render(pen: Pen) -> void:
 			var angle := (TAU / max_petals) * i - PI / 2.0
 			var px := hx + cos(angle) * p_dist
 			var py := hy + sin(angle) * p_dist
-			pen.fill_ellipse(px, py, ppl * 0.5, ppw * 0.5, petal_fill, angle)
-			pen.stroke_ellipse(px, py, ppl * 0.5, ppw * 0.5, Util.rgb(200, 180, 100, 0.3), 0.5, angle)
+			if is_blue(i):
+				var g: Array = Config.BLUE_GLOW_RGB
+				var gr := ppl * 0.4 * (1.0 + 0.15 * blue_pulse)
+				if gr > 1.0: # fixed blur-to-size ratio keeps it to one cached glow texture
+					pen.glow(px, py, gr, gr * 1.5, Util.rgb(g[0], g[1], g[2], 0.2 + 0.25 * blue_pulse))
+				pen.fill_ellipse(px, py, ppl * 0.5, ppw * 0.5, blue_fill, angle)
+				pen.stroke_ellipse(px, py, ppl * 0.5, ppw * 0.5, Util.rgb(40, 150, 170, 0.45), 0.5, angle)
+			else:
+				pen.fill_ellipse(px, py, ppl * 0.5, ppw * 0.5, petal_fill, angle)
+				pen.stroke_ellipse(px, py, ppl * 0.5, ppw * 0.5, Util.rgb(200, 180, 100, 0.3), 0.5, angle)
 
 		# Center — crowded centers dull toward grey-brown
 		var cr := hr * center_scale + mat_pulse * 0.5

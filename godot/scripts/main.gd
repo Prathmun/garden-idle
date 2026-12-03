@@ -15,6 +15,7 @@ var frozen := false
 
 func _ready() -> void:
 	_build()
+	GameState.run_ended.connect(_on_run_ended)
 	init_game()
 
 func _build() -> void:
@@ -95,7 +96,10 @@ static func _alive(e) -> bool:
 
 # One tick of the game, dt in seconds (already capped)
 static func step(dt: float) -> void:
+	if GameState.run_over: # v1.2: the garden stops at the goal
+		return
 	GameState.time += dt
+	GameState.run_time += dt
 
 	# Plant crowding → health targets (before flowers update)
 	Spacing.update_crowding()
@@ -114,6 +118,7 @@ static func step(dt: float) -> void:
 	Spawner.update_grass_spawner(dt)
 	Spawner.update_ambient(dt)
 	Effects.update(dt)
+	Chain.update(dt)
 
 	# Pollen box wiggle decay
 	if GameState.pollen_box_wiggle > 0.0:
@@ -136,8 +141,9 @@ func _process(delta: float) -> void:
 
 	# Cursor changes on hover over clickables (the sky isn't one)
 	var m := field_input.get_local_mouse_position()
+	GameState.mouse_pos = m
 	var hit := ClickRules.pick(m.x, m.y)
-	var clickable: bool = not hit.is_empty() and hit.kind != "sky"
+	var clickable: bool = not hit.is_empty() and hit.kind != "sky" and not GameState.run_over
 	field_input.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if clickable else Control.CURSOR_CROSS
 
 	if GameState.debug_mode:
@@ -162,6 +168,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	# Reset save: Ctrl+R (with confirmation)
 	if ev.keycode == KEY_R and ev.ctrl_pressed:
 		confirm.popup_centered()
+
+func _on_run_ended() -> void:
+	SaveGame.write()
+	shop.hide_shop()
 
 func _reset_save() -> void:
 	GameLog.event("save_reset")

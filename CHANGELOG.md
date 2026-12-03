@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+1.2, in the desktop (Godot) version. A first run with your own two hands, and a few surprises.
+
+- **A run with an ending.** A meter at the top shows the pollen you've earned toward 1,000. At 1,000 the garden stops and a card shows how long the run took and how much you earned. Prestige is gone for now.
+- **Hands only.** The snail and the beetle are out of the shop for this run (they'll be back). You gather every grain and squash every AFID yourself.
+- **Cheaper upgrades.** Each level costs 1.2× the last instead of 1.8×. Garden Plots still goes up by 5 each time.
+- **Blue petals.** A new upgrade gives each petal a chance to bloom cyan: 2% at first, up to 26%. Blue petals drop blue pollen, which glows and is worth 2. **Blue Pollen Value** makes it worth more.
+- **Chain Lightning.** Once charged, your next click on pollen sends a bolt hopping to pollen nearby, collecting each grain it hits. It recharges in 10 seconds. **Chain Reach** adds a hop and **Quick Charge** shortens the recharge to as little as 5 seconds. A glow around the cursor fills in as it charges.
+- **Click a blooming flower.** While a flower is opening its petals, a click hurries it along, just like a growing one.
+- **Petal Count tells the truth.** Its text now shows the real petal range, and what you have now.
+- **Saves:** a save from before 1.2 is kept aside as a copy, and 1.2 starts a fresh garden.
+
 - **A desktop version is on the way.** The game has been rebuilt in Godot, in the `godot` folder, so it can be shared as a program you download. It plays the same as the browser version. Saves from the browser don't carry over, and the desktop version also saves when you close the window. It writes a playtest log for each session, ready to attach to an email.
 - **Grass grows faster when you click it.** Each click on a growing tuft takes 15% off its remaining time, and Green Thumb now helps grass too.
 

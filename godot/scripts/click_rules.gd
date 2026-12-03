@@ -5,7 +5,7 @@
 # ═══════════════════════════════════════════════════════════════
 class_name ClickRules
 
-static func _is_clickable_pollen(p) -> bool:
+static func is_clickable_pollen(p) -> bool:
 	return p.state == "falling" or p.state == "grounded" or p.state == "emitting"
 
 # What a click at (x, y) would hit, in priority order. Returns
@@ -13,7 +13,7 @@ static func _is_clickable_pollen(p) -> bool:
 #   1. AFIDs — first, so one sitting on a flower head can still be squished
 #   2. Mature flower petals — above pollen (playtest 4)
 #   3. Pollen (falling, grounded, emitting)
-#   4. Growing flowers (encourage growth)
+#   4. Growing and maturing flowers (encourage growth)
 #   5. Grass tufts
 #   6. Sky — plant a seed
 static func pick(x: float, y: float) -> Dictionary:
@@ -24,11 +24,11 @@ static func pick(x: float, y: float) -> Dictionary:
 		if flower.state == "mature" and flower.petals > 0 and flower.hit_test_head(x, y):
 			return { "kind": "petals", "entity": flower }
 	for p in GameState.entities.pollen:
-		if _is_clickable_pollen(p) and Util.point_in_circle(x, y, p.x, p.y, Config.POLLEN_RADIUS + 8.0):
+		if is_clickable_pollen(p) and Util.point_in_circle(x, y, p.x, p.y, Config.POLLEN_RADIUS + 8.0):
 			return { "kind": "pollen", "entity": p }
 	for flower in GameState.entities.flowers:
-		if flower.state == "growing" and (flower.hit_test_head(x, y) or flower.hit_test_stem(x, y)):
-			return { "kind": "growing", "entity": flower }
+		if (flower.state == "growing" or flower.state == "maturing") and (flower.hit_test_head(x, y) or flower.hit_test_stem(x, y)):
+			return { "kind": flower.state, "entity": flower }
 	for grass in GameState.entities.grass:
 		if grass.hit_test(x, y):
 			return { "kind": "grass", "entity": grass }
@@ -37,6 +37,8 @@ static func pick(x: float, y: float) -> Dictionary:
 	return {}
 
 static func handle_click(x: float, y: float) -> Dictionary:
+	if GameState.run_over: # the garden has stopped
+		return {}
 	var hit := pick(x, y)
 	GameLog.click(x, y, hit.get("kind", "none"))
 	if hit.is_empty():
@@ -47,8 +49,9 @@ static func handle_click(x: float, y: float) -> Dictionary:
 		"petals":
 			hit.entity.drop_petal("clicked")
 		"pollen":
-			hit.entity.collect({ "type": "box", "x": Config.BOX_X + Config.BOX_W / 2.0, "y": Config.BOX_Y })
-		"growing":
+			hit.entity.collect(Chain.box_target())
+			Chain.fire(hit.entity) # arcs on to nearby pollen when charged
+		"growing", "maturing":
 			hit.entity.encourage_growth()
 			hit.entity.shake_amount = 2.0
 		"grass":

@@ -1,6 +1,6 @@
 # Garden Idle in Godot
 
-The same game as the browser version in the repo root, rebuilt in Godot 4 so it can be exported as a program and shared as a download. Rules and numbers match the JS game on `main`. Each script names the JS file it was ported from.
+The browser game in the repo root, rebuilt in Godot 4 so it can be exported as a program and shared as a download. Each script names the JS file it was ported from. Up to 1.1.1 the two played the same. From 1.2 new work lands here first, so this version has rules the browser game doesn't (see `Garden Idle v 1.2.md` in the repo root).
 
 ## Open and play
 
@@ -10,7 +10,7 @@ The same game as the browser version in the repo root, rebuilt in Godot 4 so it 
 
 Keys are the same as the browser game: D toggles the debug panel, Ctrl+R resets the save (with a confirm).
 
-The save is a JSON file in the game's data folder (`user://garden-idle-save.json`), in the same format as the browser save (version 6). Browser saves live in the browser's storage, so they don't carry over. The game also saves when the window closes.
+The save is a JSON file in the game's data folder (`user://garden-idle-save.json`), version 7. A save from before 1.2 is copied aside, untouched, to `garden-idle-save.pre-1.2.json`, and the game starts a fresh 1.2 run. Browser saves live in the browser's storage, so they don't carry over. The game also saves when the window closes.
 
 The data folder is:
 
@@ -40,12 +40,12 @@ godot --headless --path godot res://tests/test_runner.tscn
 
 It exits 0 when everything passes. It runs the JS tests from `tests/`, ported, plus:
 
-- every upgrade's cost and shop text at levels 0 to 10, checked against `tests/upgrades_expected.json`, which is written from the JS game;
-- save round trips and old-save migration;
+- the 1.2 rules: costs on the 1.2 curve, the Petal Count text, the hidden snail and beetle, Blue Petals and Blue Pollen Value, Chain Lightning and its upgrades, clicks on maturing flowers, and the run ending at 1,000 pollen;
+- save round trips, and setting aside a save from before 1.2;
 - a bot that plays 15 simulated minutes and must earn pollen and buy upgrades (it also logs, to check the log's size; add `-- --keep-log` to keep its log for a look);
 - the playtest log: every event type, flushing, and snapshot timing.
 
-If you change an upgrade in the JS game, regenerate the expected file with `node godot/tools/dump_upgrades.mjs` and make the same change here.
+The costs and shop text used to be checked against the JS game. They differ from 1.2 on, so the tests now check the 1.2 numbers directly.
 
 ## How the code maps
 
@@ -54,6 +54,7 @@ If you change an upgrade in the JS game, regenerate the expected file with `node
 - `scripts/pen.gd`: a small stand-in for the canvas 2D calls the JS art uses (ellipses, arcs, curves, glows), so the drawing code reads almost line for line like the JS.
 - `scripts/renderer.gd`, `field.gd`: draw order. Everything on the field is drawn by one node, sorted by depth.
 - `scripts/main.gd`, `shop.gd`: game loop, input, debug panel and the shop sidebar.
+- `scripts/chain.gd`: chain lightning (1.2): picking targets, hops and the charge.
 - `scripts/game_log.gd`: the playtest log.
 
 ## Comparing screenshots

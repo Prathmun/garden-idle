@@ -6,14 +6,18 @@
 # they're written, so a crash or a closed window loses nothing.
 #
 #   session_start / session_end   bookends, with the wall-clock time
-#   click     where, and what it hit (afid, petals, pollen, growing, grass, sky, none)
+#   click     where, and what it hit (afid, petals, pollen, growing, maturing,
+#             grass, sky, none)
 #   plant     a seed planted from the sky
 #   buy       upgrade, new level, cost
 #   prestige  new prestige level
+#   chain     chain lightning fired: where, and how many grains it picked
+#   run_end   the run reached the goal: run time, pollen earned, bank, upgrades
 #   deposit   snail turn-in: pack, multiplier, bands crossed, gain, crit shown
 #   afid_spawn / afid_bite / afid_kill
 #   pollen    every earn and spend (the economy log ported from js/logging.js)
-#   snapshot  every 15 s: pollen, pollen per minute, every plant, the snail,
+#   snapshot  every 15 s: pollen, pollen per minute, run time, every plant
+#             (with its blue petals), blue pollen, chain charge, the snail,
 #             AFIDs, grass, beetles, upgrade levels
 #
 # With no session open (the tests, the screenshot tool) events only go to
@@ -57,6 +61,8 @@ func start_session(file_path: String = "") -> void:
 		"saveVersion": Config.SAVE_VERSION,
 		"bank": GameState.pollen_bank,
 		"totalEarned": GameState.total_pollen_earned,
+		"runTime": snappedf(GameState.run_time, 0.1),
+		"runOver": GameState.run_over,
 		"prestige": GameState.prestige,
 		"upgrades": GameState.upgrades.duplicate(),
 	})
@@ -131,7 +137,8 @@ func snapshot() -> void:
 	var plants: Array = []
 	for f in GameState.entities.flowers:
 		plants.push_back({ "kind": "flower", "x": int(round(f.x)), "y": int(round(f.y)), "stage": f.state,
-			"grow": snappedf(f.growth_display(), 0.01), "petals": f.petals, "health": snappedf(f.health, 0.01) })
+			"grow": snappedf(f.growth_display(), 0.01), "petals": f.petals, "blue": f.blue_petal_count(),
+			"health": snappedf(f.health, 0.01) })
 	for s in GameState.entities.seeds:
 		plants.push_back({ "kind": "seed", "x": int(round(s.x)), "y": int(round(s.y)), "stage": s.state })
 	var grass: Array = []
@@ -149,7 +156,10 @@ func snapshot() -> void:
 		beetles.push_back({ "x": int(round(b.x)), "state": b.state })
 	var grounded := 0
 	var falling := 0
+	var blue := 0
 	for p in GameState.entities.pollen:
+		if p.blue and not p.dead:
+			blue += 1
 		if p.state == "grounded":
 			grounded += 1
 		elif p.state == "falling":
@@ -158,9 +168,12 @@ func snapshot() -> void:
 		"gameTime": snappedf(GameState.time, 0.1),
 		"bank": GameState.pollen_bank,
 		"totalEarned": total,
+		"runTime": snappedf(GameState.run_time, 0.1),
 		"pollenPerMin": snappedf(per_min, 0.1),
 		"groundPollen": grounded,
 		"fallingPollen": falling,
+		"bluePollen": blue,
+		"chainReady": GameState.chain_ready(),
 		"plants": plants,
 		"grass": grass,
 		"snails": snails,

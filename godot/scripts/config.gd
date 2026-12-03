@@ -121,7 +121,26 @@ const BOX_Y := GROUND_Y + 15.0
 
 # Economy
 const SHOP_THRESHOLD := 10
-const UPGRADE_COST_SCALE := 1.8
+const UPGRADE_COST_SCALE := 1.2
+
+# Run — the garden stops and the end card shows once this much pollen is earned (v1.2)
+const RUN_GOAL := 1000
+
+# Blue petals (v1.2) — each petal rolls once, when its flower sprouts
+const BLUE_CHANCE_START := 0.02       # at the first Blue Petals level
+const BLUE_CHANCE_PER_LEVEL := 0.04   # 2, 6, 10 … 26%
+const BLUE_PETAL_LEVELS := 7
+const BLUE_POLLEN_VALUE := 2          # before any Blue Pollen Value level
+const BLUE_VALUE_FIRST_COST := 150    # next cost = last + 100 + 20% of last
+const BLUE_COLOR := Color("#4FE6F2")  # cyan
+const BLUE_GLOW_RGB := [90, 235, 255]
+
+# Chain lightning (v1.2) — a pollen click arcs to nearby pollen when charged
+const CHAIN_COOLDOWN := 10.0          # s, before any Quick Charge level
+const CHAIN_COOLDOWN_LEVELS := 5      # −1 s each, 10 down to 5
+const CHAIN_HOP_RANGE := 80.0         # px from one grain to the next
+const CHAIN_BASE_TARGETS := 1         # grains it hops to before any Reach level (not in the brief; flagged)
+const CHAIN_HOP_DELAY := 0.09         # s between hops, so you see it travel
 
 # Logging (the playtest log file; see game_log.gd)
 const LOG_SNAPSHOT_INTERVAL := 15000.0 # ms between snapshots
@@ -129,4 +148,4 @@ const LOG_SNAPSHOT_INTERVAL := 15000.0 # ms between snapshots
 # Save
 const SAVE_INTERVAL := 10000.0
 const SAVE_PATH := "user://garden-idle-save.json"
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7

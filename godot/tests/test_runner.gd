@@ -1,6 +1,6 @@
 # ═══════════════════════════════════════════════════════════════
-# HEADLESS TESTS — the JS tests in ../tests/*.test.js, ported, plus a check
-# that every upgrade's cost and shop text match the JS game level by level.
+# HEADLESS TESTS — the JS tests in ../tests/*.test.js, ported, plus the v1.2
+# rules: costs, the run goal, blue petals, chain lightning, maturing clicks.
 # Run from the repo root:
 #   godot --headless --path godot res://tests/test_runner.tscn
 # Add `-- --keep-log` to keep the bot's playtest log for a look.
@@ -39,6 +39,10 @@ func reset_state(upgrades := {}) -> void:
 	GameState.shop_revealed = true # skip the shop-reveal signal
 	GameState.upgrades = upgrades.duplicate()
 	GameState.prestige = 0
+	GameState.run_over = false
+	GameState.run_time = 0.0
+	GameState.chain_charge = 999.0
+	Chain.reset()
 	Effects.list = []
 
 func ground_pollen(x: float, y: float = Config.GROUND_Y + 20.0) -> Pollen:
@@ -80,8 +84,22 @@ func _run_all() -> void:
 	run("box display: whole numbers plain, decimals to one place", t_format)
 	run("Homesick Heart: 4 levels costing 150 / 390 / 1015 / 2637", t_hh_costs)
 	run("Homesick Heart text shows range and top bonus per level", t_hh_text)
-	run("Homecoming Pride: costs 60 x1.8 and text matches the code", t_pride)
-	run("every upgrade's cost and text match the JS game", t_upgrade_parity)
+	run("Homecoming Pride: costs 60 x1.2 and text matches the code", t_pride)
+	print("v1.2 costs and shop")
+	run("upgrades scale x1.2 per level; Garden Plots stays linear", t_cost_scale)
+	run("Petal Count text shows the real range at every level", t_petal_text)
+	run("Petal Count: seeds sprout 3–5 petals +1 per level, AFIDs toughen as before", t_petal_rule)
+	run("the shop hides the snail, the beetle and prestige", t_shop_hidden)
+	run("Blue Petals: 7 levels, 2% to 26%, costs on the 1.2 curve from 30", t_blue_levels)
+	run("Blue Pollen Value: costs 150, 280, 436, 623, 848; worth 2, 3, 4, 5, 7, 9, 11, 14, 17", t_blue_value)
+	run("Chain Reach and Quick Charge: targets, recharge and costs", t_chain_upgrades)
+	print("v1.2 play")
+	run("a maturing flower is clickable and skips the same share as a growing one", t_maturing_click)
+	run("blue petals drop blue pollen, worth the blue value", t_blue_pollen)
+	run("chain lightning hops to pollen within 80 px, one hop at a time", t_chain_hops)
+	run("chain lightning needs its charge, and only spends it when it hops", t_chain_charge)
+	run("Chain Reach adds a hop per level", t_chain_reach)
+	run("the run ends at 1,000 pollen earned: the garden stops and the log records it", t_run_end)
 	print("grass")
 	run("a fresh sprout is clickable", t_sprout_click)
 	run("a click takes 15% of the time left", t_grass_click)
@@ -107,8 +125,8 @@ func _run_all() -> void:
 	run("crit grows with bands crossed", t_crit_grows)
 	run("full trip: fetch in range, cross a band, deposit with bonus, go home", t_full_trip)
 	print("save and play")
-	run("a save round-trips bank, upgrades and grounded pollen", t_save_roundtrip)
-	run("an old v3 save with the beetle flag loads with the beetle hired", t_save_v3)
+	run("a save round-trips bank, upgrades, run time and grounded (blue) pollen", t_save_roundtrip)
+	run("a pre-1.2 save is copied aside and a fresh run starts", t_save_old)
 	run("saves from an unknown version are refused", t_save_version)
 	run("15 minutes of simple play runs without errors and earns pollen", t_play_smoke)
 	print("playtest log")
@@ -171,43 +189,98 @@ func t_pride() -> void:
 	for lvl in 4:
 		reset_state({ "snail": 1, "snail_range": 1, "snail_charge_value": lvl })
 		costs.push_back(Economy.upgrade_cost(pr))
-	eq(costs, [60, 108, 195, 350])
+	eq(costs, [60, 72, 87, 104])
 	eq("%s — %s" % [pr.desc, pr.effect.call(1)], "+0.1× per band he crosses — each band +0.3× (was +0.2×)")
 	reset_state({ "snail": 1, "snail_range": 1, "snail_charge_value": 1 })
 	check(approx(Economy.snail_step_value(), 0.3), "step value")
 
-# tests/upgrades_expected.json is written from the JS game by
-# tools/dump_upgrades.mjs: for each upgrade, cost and shop line at levels 0..10.
-func t_upgrade_parity() -> void:
-	var f := FileAccess.open("res://tests/upgrades_expected.json", FileAccess.READ)
-	check(f != null, "missing tests/upgrades_expected.json")
-	if f == null:
-		return
-	var expected: Dictionary = JSON.parse_string(f.get_as_text())
-	var ids := []
-	for u in Economy.upgrades():
-		ids.push_back(u.id)
-	eq(ids, expected.order, "upgrade order")
-	for u in Economy.upgrades():
-		var want: Dictionary = expected.upgrades.get(u.id, {})
-		check(not want.is_empty(), "%s not in the JS game" % u.id)
-		if want.is_empty():
-			continue
-		eq(u.name, want.name, u.id + " name")
-		eq(u.get("requires", ""), want.requires, u.id + " requires")
-		eq(int(u.get("maxLevel", -1)), int(want.maxLevel), u.id + " maxLevel")
-		for lvl in want.levels.size():
-			var row: Dictionary = want.levels[lvl]
-			# the snail's range text reads his range level, so set the same upgrades the dump used
-			var ups := { "snail": 1 }
-			ups[u.id] = lvl
-			reset_state(ups)
-			eq(Economy.upgrade_cost(u), int(row.cost), "%s cost at %d" % [u.id, lvl])
-			eq(Economy.upgrade_desc_line(u), row.line, "%s text at %d" % [u.id, lvl])
+func costs_of(id: String, levels: int, base_upgrades := {}) -> Array:
+	var u := Economy.find_upgrade(id)
+	var out := []
+	for lvl in levels:
+		var ups: Dictionary = base_upgrades.duplicate()
+		ups[id] = lvl
+		reset_state(ups)
+		out.push_back(Economy.upgrade_cost(u))
+	return out
+
+func t_cost_scale() -> void:
+	eq(Config.UPGRADE_COST_SCALE, 1.2, "scale")
+	eq(costs_of("petal_count", 5), [15, 18, 22, 26, 32], "Petal Count")
+	eq(costs_of("click_power", 4), [25, 30, 36, 44], "Click Power")
+	eq(costs_of("garden_plots", 5), [5, 10, 15, 20, 25], "Garden Plots")
+
+func t_petal_text() -> void:
+	var pc := Economy.find_upgrade("petal_count")
+	var lines := []
+	for lvl in [0, 1, 5]:
+		reset_state({ "petal_count": lvl })
+		lines.push_back(Economy.upgrade_desc_line(pc))
+	eq(lines, [
+		"+1 starting petal per flower (AFIDs grow stronger) — 4–6 petals (now 3–5)",
+		"+1 starting petal per flower (AFIDs grow stronger) — 5–7 petals (now 4–6)",
+		"+1 starting petal per flower (AFIDs grow stronger) — 9–11 petals (now 8–10)",
+	])
+
+func t_petal_rule() -> void:
+	for lvl in [0, 2, 6]:
+		reset_state({ "petal_count": lvl })
+		var lo := 99
+		var hi := 0
+		for i in 200:
+			var sd := Seed.new(500, 100)
+			sd.sprout()
+			var f: Flower = GameState.entities.flowers.pop_back()
+			lo = mini(lo, f.petals)
+			hi = maxi(hi, f.petals)
+		eq([lo, hi], [3 + lvl, 5 + lvl], "petals at level %d" % lvl)
+	var hps := []
+	for lvl in [0, 1, 3, 6]:
+		reset_state({ "petal_count": lvl })
+		hps.push_back(Afid.new().max_hp)
+	eq(hps, [1, 2, 4, 4], "AFID hp")
+
+func t_shop_hidden() -> void:
+	reset_state({ "garden_plots": 10 }) # plenty of plots: prestige used to show here
+	GameState.pollen_bank = 99999.0
+	var ids: Array = (load("res://scripts/shop.gd") as GDScript).list_entries().map(func(e): return e[0])
+	for id in ["snail", "beetle", "snail_speed", "beetle_damage", "prestige"]:
+		check(not ids.has(id), "%s is offered" % id)
+	for id in ["garden_plots", "petal_count", "blue_petals", "chain_lightning"]:
+		check(ids.has(id), "%s is missing" % id)
+	# their code is kept
+	check(not Economy.find_upgrade("snail").is_empty(), "snail kept")
+	check(not Economy.find_upgrade("beetle").is_empty(), "beetle kept")
+
+func t_blue_levels() -> void:
+	var bp := Economy.find_upgrade("blue_petals")
+	eq(int(bp.maxLevel), 7, "maxLevel")
+	eq(costs_of("blue_petals", 7), [30, 36, 44, 52, 63, 75, 90], "costs")
+	var pct := []
+	for lvl in range(0, 8):
+		pct.push_back(int(Util.js_round(Economy.blue_chance_at(lvl) * 100.0)))
+	eq(pct, [0, 2, 6, 10, 14, 18, 22, 26], "chance")
 	reset_state()
-	for n in 5:
-		GameState.prestige = n
-		eq(Economy.prestige_cost(), int(expected.prestigeCosts[n]), "prestige cost %d" % n)
+	eq(Economy.upgrade_desc_line(bp), "Some petals bloom blue, and their pollen is worth more — 2% of petals blue")
+
+func t_blue_value() -> void:
+	eq(costs_of("blue_value", 5, { "blue_petals": 1 }), [150, 280, 436, 623, 848], "costs")
+	var vals := []
+	for lvl in 9:
+		vals.push_back(Economy.blue_value_at(lvl))
+	eq(vals, [2, 3, 4, 5, 7, 9, 11, 14, 17], "values")
+	eq(Economy.find_upgrade("blue_value").requires, "blue_petals", "requires")
+
+func t_chain_upgrades() -> void:
+	eq(costs_of("chain_lightning", 1), [30], "unlock")
+	eq(costs_of("chain_reach", 4, { "chain_lightning": 1 }), [50, 60, 72, 87], "reach costs")
+	eq(costs_of("chain_cooldown", 5, { "chain_lightning": 1 }), [100, 200, 300, 400, 500], "recharge costs")
+	eq(int(Economy.find_upgrade("chain_cooldown").maxLevel), 5, "recharge levels")
+	var cds := []
+	for lvl in 6:
+		cds.push_back(Economy.chain_cooldown_at(lvl))
+	eq(cds, [10.0, 9.0, 8.0, 7.0, 6.0, 5.0], "recharge")
+	eq([Economy.chain_targets_at(0), Economy.chain_targets_at(3)], [Config.CHAIN_BASE_TARGETS, Config.CHAIN_BASE_TARGETS + 3], "targets")
 
 # ── grass ──────────────────────────────────────────────────────
 func sprout(x := 400.0, upgrades := {}) -> Grass:
@@ -398,6 +471,167 @@ func t_full_trip() -> void:
 	eq(left, [500.0])
 	check(absf(s.x - Snail.HOME_X) <= 3.0, "ended at x %s" % s.x)
 
+# ── v1.2 play ──────────────────────────────────────────────────
+func maturing_flower(upgrades := {}) -> Flower:
+	reset_state(upgrades)
+	var f := Flower.new(500, Config.GROUND_Y + 30.0, 4)
+	f.state = "maturing"
+	f.growth_progress = 1.0
+	f.maturity_duration = 2000.0
+	f.maturity_elapsed = 400.0
+	GameState.entities.flowers.push_back(f)
+	return f
+
+func t_maturing_click() -> void:
+	var f := maturing_flower()
+	eq(ClickRules.pick(f.head_x(), f.head_y()).get("kind"), "maturing", "hit")
+	ClickRules.handle_click(f.head_x(), f.head_y())
+	check(approx(f.maturity_elapsed, 400.0 + 1600.0 * 0.15), "maturing skip %s" % f.maturity_elapsed)
+	# Green Thumb raises it the same way it does for growing flowers
+	f = maturing_flower({ "growth_boost": 2 })
+	ClickRules.handle_click(f.head_x(), f.head_y())
+	check(approx(f.maturity_elapsed, 400.0 + 1600.0 * (0.15 + 2 * 0.08)), "with Green Thumb %s" % f.maturity_elapsed)
+	var g := Flower.new(300, Config.GROUND_Y + 30.0, 4)
+	g.growth_time = 10000.0
+	g.growth_elapsed = 2000.0
+	g.encourage_growth()
+	check(approx(g.growth_elapsed, 2000.0 + 8000.0 * (0.15 + 2 * 0.08)), "growing skip %s" % g.growth_elapsed)
+	# a mature flower's head is still the petal click
+	f.state = "mature"
+	eq(ClickRules.pick(f.head_x(), f.head_y()).get("kind"), "petals", "mature")
+
+func collect_now(p: Pollen) -> void:
+	p.collect(Chain.box_target())
+	for i in 300:
+		if p.dead:
+			break
+		p.update(1.0 / 30.0)
+
+func t_blue_pollen() -> void:
+	reset_state({ "blue_petals": 1 })
+	var f := Flower.new(500, Config.GROUND_Y + 30.0, 4)
+	f.state = "mature"
+	f.petal_blue = [false, false, false, true] # the last petal drops first
+	GameState.entities.flowers.push_back(f)
+	f.drop_petal("clicked")
+	f.drop_petal("clicked")
+	var drops: Array = GameState.entities.pollen
+	eq(drops.map(func(p): return p.blue), [true, false], "blue then gold")
+	collect_now(drops[0])
+	eq(GameState.pollen_bank, 2.0, "blue worth 2")
+	collect_now(drops[1])
+	eq(GameState.pollen_bank, 3.0, "gold worth 1")
+	reset_state({ "blue_petals": 1, "blue_value": 3 })
+	var b := ground_pollen(400)
+	b.blue = true
+	collect_now(b)
+	eq(GameState.pollen_bank, 5.0, "blue worth 5 at value level 3")
+	# rolled per petal at sprouting: none blue before the unlock, about 26% at the top
+	reset_state()
+	eq(Flower.new(500, 560, 6).blue_petal_count(), 0, "locked")
+	reset_state({ "blue_petals": 7 })
+	var blue := 0
+	for i in 500:
+		blue += Flower.new(500, 560, 4).petal_blue.count(true)
+	check(blue > 400 and blue < 640, "about 26%% of 2000 petals blue, got %d" % blue)
+
+func run_hops(seconds: float) -> void:
+	var t := 0.0
+	while t < seconds:
+		Chain.update(1.0 / 60.0)
+		t += 1.0 / 60.0
+
+func t_chain_hops() -> void:
+	reset_state({ "chain_lightning": 1, "chain_reach": 2 }) # 3 hops
+	var a := ground_pollen(300)
+	var b := ground_pollen(370)  # 70 from a
+	var c := ground_pollen(440)  # 70 from b, 140 from a
+	var far := ground_pollen(560) # 120 from c: out of reach
+	ClickRules.handle_click(a.x, a.y)
+	eq(a.state, "bouncing", "clicked grain")
+	eq(GameState.chain_ready(), false, "charge spent")
+	eq([b.state, c.state], ["grounded", "grounded"], "nothing yet: it travels")
+	run_hops(Config.CHAIN_HOP_DELAY + 0.01)
+	eq([b.state, c.state], ["bouncing", "grounded"], "first hop")
+	run_hops(Config.CHAIN_HOP_DELAY)
+	eq([c.state, far.state], ["bouncing", "grounded"], "second hop, and nothing past 80 px")
+	var bolts := Effects.list.filter(func(fx): return fx.kind == "bolt")
+	var pops := Effects.list.filter(func(fx): return fx.kind == "pop")
+	eq([bolts.size(), pops.size()], [2, 3], "a bolt per hop, a pop per grain")
+	eq(Chain.active.size(), 0, "done")
+
+func t_chain_charge() -> void:
+	reset_state()
+	var a := ground_pollen(300)
+	var b := ground_pollen(350)
+	ClickRules.handle_click(a.x, a.y)
+	run_hops(0.5)
+	eq(b.state, "grounded", "no chain before the unlock")
+	reset_state({ "chain_lightning": 1 })
+	var lone := ground_pollen(300)
+	ClickRules.handle_click(lone.x, lone.y)
+	eq(GameState.chain_ready(), true, "a lone grain keeps the charge")
+	a = ground_pollen(500)
+	b = ground_pollen(550)
+	ClickRules.handle_click(a.x, a.y)
+	eq(GameState.chain_ready(), false, "spent")
+	var c := ground_pollen(700)
+	var d := ground_pollen(750)
+	run_hops(9.9)
+	ClickRules.handle_click(c.x, c.y)
+	run_hops(0.5)
+	eq(d.state, "grounded", "not charged at 9.9 s")
+	run_hops(0.2)
+	eq(GameState.chain_ready(), true, "charged at 10 s")
+	reset_state({ "chain_lightning": 1, "chain_cooldown": 5 })
+	GameState.chain_charge = 4.95
+	eq(GameState.chain_ready(), false, "Quick Charge 5: not at 4.95 s")
+	GameState.chain_charge = 5.0
+	eq(GameState.chain_ready(), true, "Quick Charge 5: 5 s")
+
+func t_chain_reach() -> void:
+	var counts := []
+	for lvl in [0, 1, 3]:
+		reset_state({ "chain_lightning": 1, "chain_reach": lvl })
+		var first := ground_pollen(150)
+		for i in range(1, 8):
+			ground_pollen(150 + i * 60)
+		counts.push_back(Chain.pick_targets(first, Economy.chain_targets()).size())
+	eq(counts, [Config.CHAIN_BASE_TARGETS, Config.CHAIN_BASE_TARGETS + 1, Config.CHAIN_BASE_TARGETS + 3])
+
+func t_run_end() -> void:
+	var step := (load("res://scripts/main.gd") as GDScript)
+	reset_state()
+	GameLog.start_session(TEST_LOG)
+	GameState.run_time = 600.0
+	Economy.add_pollen(999, "test")
+	eq(GameState.run_over, false, "not yet at 999")
+	var ended := []
+	var listen := func(): ended.push_back(true)
+	GameState.run_ended.connect(listen)
+	Economy.add_pollen(1, "test")
+	GameState.run_ended.disconnect(listen)
+	eq(GameState.run_over, true, "over at 1,000")
+	eq(ended.size(), 1, "signal")
+	# the garden stops: no time passes, clicks and buys do nothing
+	var f := Flower.new(500, Config.GROUND_Y + 30.0, 4)
+	GameState.entities.flowers.push_back(f)
+	GameState.last_save = -1e12
+	step.step(1.0)
+	eq([f.growth_elapsed, GameState.run_time], [0.0, 600.0], "stopped")
+	eq(ClickRules.handle_click(900, 100), {}, "click")
+	GameState.pollen_bank = 500.0
+	eq(Economy.buy(Economy.find_upgrade("petal_count")), false, "buy")
+	GameLog.end_session("test")
+	var rows := read_log()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_LOG))
+	var ends := events_named(rows, "run_end")
+	eq(ends.size(), 1, "run_end lines")
+	if ends.size():
+		eq([ends[0].runTime, ends[0].earned], [600.0, 1000.0], "run_end")
+	eq(Util.clock(754.2), "12:34", "clock")
+	eq(Util.commas(1000), "1,000", "commas")
+
 # ── save and play ──────────────────────────────────────────────
 const TEST_SAVE := "user://test-save.json" # never the real save
 
@@ -407,7 +641,9 @@ func t_save_roundtrip() -> void:
 	GameState.total_pollen_earned = 312.4
 	GameState.afid_kills = 9
 	GameState.prestige = 1
+	GameState.run_time = 754.25
 	ground_pollen(321)
+	ground_pollen(400).blue = true
 	SaveGame.write(TEST_SAVE)
 	reset_state()
 	GameState.afid_kills = 0
@@ -418,19 +654,44 @@ func t_save_roundtrip() -> void:
 	eq(GameState.upgrades, { "garden_plots": 3, "snail": 1, "snail_range": 2 }, "upgrades")
 	eq(GameState.afid_kills, 9, "kills")
 	eq(GameState.prestige, 1, "prestige")
-	eq(GameState.entities.pollen.size(), 1, "pollen count")
-	if GameState.entities.pollen.size():
+	eq(GameState.run_time, 754.25, "run time")
+	eq(GameState.run_over, false, "run over")
+	eq(GameState.entities.pollen.size(), 2, "pollen count")
+	if GameState.entities.pollen.size() == 2:
 		eq(GameState.entities.pollen[0].x, 321.0, "pollen x")
 		eq(GameState.entities.pollen[0].state, "grounded", "pollen state")
-
-func t_save_v3() -> void:
+		eq(GameState.entities.pollen.map(func(p): return p.blue), [false, true], "blue pollen")
+	# a finished run stays finished
 	reset_state()
-	eq(SaveGame.from_dict({ "version": 3, "pollenBank": 12, "upgrades": { "snail": 1 }, "beetleArrived": true }), true)
-	eq(GameState.upgrades, { "snail": 1, "beetle": 1 })
+	GameState.run_over = true
+	SaveGame.write(TEST_SAVE)
+	reset_state()
+	SaveGame.read(TEST_SAVE)
+	SaveGame.erase(TEST_SAVE)
+	eq(GameState.run_over, true, "finished run")
+
+func t_save_old() -> void:
+	reset_state()
+	var old := { "version": 6, "pollenBank": 812, "totalPollenEarned": 4000, "upgrades": { "snail": 1 } }
+	var f := FileAccess.open(TEST_SAVE, FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	var backup := SaveGame.backup_path(TEST_SAVE)
+	eq(backup, "user://test-save.pre-1.2.json", "backup name")
+	if FileAccess.file_exists(backup):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(backup))
+	eq(SaveGame.read(TEST_SAVE), false, "starts fresh")
+	eq([GameState.pollen_bank, GameState.upgrades], [0.0, {}], "nothing carried")
+	eq(FileAccess.file_exists(backup), true, "copied aside")
+	if FileAccess.file_exists(backup):
+		eq(JSON.parse_string(FileAccess.get_file_as_string(backup)).pollenBank, 812.0, "copy untouched")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(backup))
+	SaveGame.erase(TEST_SAVE)
 
 func t_save_version() -> void:
 	reset_state()
-	eq(SaveGame.from_dict({ "version": 7, "pollenBank": 999 }), false)
+	eq(SaveGame.from_dict({ "version": 8, "pollenBank": 999 }), false)
+	eq(SaveGame.from_dict({ "version": 6, "pollenBank": 999 }), false)
 	eq(SaveGame.from_dict({ "version": 1, "pollenBank": 999 }), false)
 	eq(GameState.pollen_bank, 0.0)
 
@@ -469,6 +730,8 @@ func t_play_smoke() -> void:
 			ClickRules.handle_click(randf_range(150, 900), randf_range(80, Config.GROUND_Y - 40))
 			var best := {}
 			for u in Economy.upgrades():
+				if u.get("hidden", false):
+					continue
 				if u.has("requires") and Economy.level(u.requires) <= 0:
 					continue
 				if u.has("maxLevel") and Economy.level(u.id) >= u.maxLevel:
@@ -480,6 +743,7 @@ func t_play_smoke() -> void:
 	check(GameState.total_pollen_earned > 100.0, "earned only %s" % GameState.total_pollen_earned)
 	check(bought >= 5, "bought only %d upgrades" % bought)
 	check(GameState.shop_revealed, "shop never revealed")
+	check(GameState.entities.snails.is_empty() and GameState.entities.beetles.is_empty(), "hands only: no helpers")
 	print("      (bot earned %s pollen and bought %d upgrades)" % [Economy.format_pollen(GameState.total_pollen_earned), bought])
 	GameLog.end_session("test")
 	var bytes := FileAccess.get_file_as_bytes(TEST_LOG).size()

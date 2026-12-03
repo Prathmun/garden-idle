@@ -155,18 +155,20 @@ func pick_up() -> void:
 func deposit() -> void:
 	# Deposit all carried pollen — the whole pack gets the homesickness multiplier
 	var carried: Array = GameState.entities.pollen.filter(func(p): return p.carried_by == self and not p.dead)
+	var base := 0 # blue grains count for their value (v1.2)
 	for p in carried:
 		p.dead = true
+		base += p.value()
 	if carried.size() > 0:
 		# Pays to one decimal — the bonus always counts. Per-band values are exact
 		# tenths and pack size is whole, so rounding here loses nothing.
 		var mult := multiplier()
 		var bands := charge_steps()
-		var amount := Economy.round_pollen(carried.size() * mult)
+		var amount := Economy.round_pollen(base * mult)
 		Economy.add_pollen(amount, "snail")
 		var crit = null
 		if bands > 0:
-			crit = Effects.spawn_turn_in_crit(Economy.round_pollen(amount - carried.size()), mult, bands)
+			crit = Effects.spawn_turn_in_crit(Economy.round_pollen(amount - base), mult, bands)
 		GameLog.event("deposit", { "pack": carried.size(), "mult": mult, "bands": bands,
 			"gain": amount, "crit": crit != null, "peak": int(round(peak)) })
 	GameState.pollen_box_wiggle = 0.3

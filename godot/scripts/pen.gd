@@ -264,6 +264,8 @@ func text(s: String, x: float, y: float, size: int, col: Color, align: String = 
 	var f := font(bold)
 	if align == "center":
 		x -= text_width(s, size, bold) * 0.5
+	elif align == "right":
+		x -= text_width(s, size, bold)
 	ci.draw_string(f, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, _c(col))
 
 func text_outline(s: String, x: float, y: float, size: int, col: Color, outline: int, bold: bool = false) -> void:

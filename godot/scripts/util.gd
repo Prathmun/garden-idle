@@ -75,3 +75,22 @@ static func find_nearest(entities: Array, x: float, y: float, range_px: float, f
 			best = e
 			best_d = d
 	return best
+
+# 1234 → "1,234" (whole numbers only)
+static func commas(n: int) -> String:
+	var digits := str(absi(n))
+	var out := ""
+	while digits.length() > 3:
+		out = "," + digits.substr(digits.length() - 3) + out
+		digits = digits.substr(0, digits.length() - 3)
+	return ("-" if n < 0 else "") + digits + out
+
+# 754.2 s → "12:34", 3725 s → "1:02:05"
+static func clock(sec: float) -> String:
+	var t := int(floor(sec))
+	var h := t / 3600
+	var m := (t % 3600) / 60
+	var s := t % 60
+	if h > 0:
+		return "%d:%02d:%02d" % [h, m, s]
+	return "%d:%02d" % [m, s]
